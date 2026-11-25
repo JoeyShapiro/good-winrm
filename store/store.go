@@ -17,7 +17,7 @@ import (
 // logged into with many and many targets can share one.
 type Target struct {
 	Name    string
-	Type    string // winrm or ssh
+	Type    string // winrm, ssh or vnc
 	Address string // host name or IP
 	Port    int    // 0 for the type's default
 }
@@ -37,13 +37,13 @@ var ErrNotFound = errors.New("not found")
 
 // Types are the target types the store accepts. Serial devices aren't
 // saved, since many devices end up on the same port.
-var Types = []string{"winrm", "ssh"}
+var Types = []string{"winrm", "ssh", "vnc"}
 
 // Bump with a new entry in migrations whenever the schema changes.
 var migrations = []string{
 	`CREATE TABLE targets (
 		name    TEXT PRIMARY KEY,
-		type    TEXT NOT NULL CHECK (type IN ('winrm', 'ssh')),
+		type    TEXT NOT NULL CHECK (type IN ('winrm', 'ssh', 'vnc')),
 		address TEXT NOT NULL,
 		port    INTEGER NOT NULL DEFAULT 0
 	);

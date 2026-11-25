@@ -21,11 +21,11 @@ func openStore() (*store.Store, error) {
 	return store.Open(path)
 }
 
-// rem add target <name> <winrm|ssh> <address> [--port N]
+// rem add target <name> <winrm|ssh|vnc> <address> [--port N]
 // rem add cred <name> <username>
 func runAdd(args []string) error {
 	fs := newFlagSet("rem add")
-	port := fs.Int("port", 0, "Port (default 5985 for winrm, 22 for ssh)")
+	port := fs.Int("port", 0, "Port (default 5985 for winrm, 22 for ssh, 5900 for vnc)")
 	positional := parseArgs(fs, args)
 	if len(positional) == 0 {
 		exitUsage(fs)

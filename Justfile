@@ -19,6 +19,10 @@ ssh:
     docker run --rm -it -p 22:22 \
         alpine sh -c 'apk add --no-cache openssh && ssh-keygen -A && echo "root:test" | chpasswd && exec /usr/sbin/sshd -D -e -o PermitRootLogin=yes'
 
+vnc:
+    docker run --rm -it -p 5900:5900 \
+        alpine sh -c 'apk add --no-cache x11vnc xvfb && (Xvfb :0 -screen 0 1280x800x24 &) && sleep 1 && exec x11vnc -display :0 -passwd test -forever'
+
 build:
     go build ./cmd/good-winrm
 

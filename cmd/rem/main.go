@@ -10,7 +10,8 @@ const usage = `usage: rem [user@]<target> [--cred NAME | --user USER] [--port N]
        rem winrm [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
        rem ssh [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
        rem serial device [--baud RATE]
-       rem add target <name> <winrm|ssh> <address> [--port N]
+       rem vnc host [--cred NAME] [--port N]
+       rem add target <name> <winrm|ssh|vnc> <address> [--port N]
        rem add cred <name> <username>
        rem remove <target|cred> <name>
        rem passwd
@@ -18,7 +19,7 @@ const usage = `usage: rem [user@]<target> [--cred NAME | --user USER] [--port N]
 `
 
 // Words that can't be target or cred names, since they mean something else first.
-var reserved = []string{"add", "remove", "list", "passwd", "help", "winrm", "ssh", "serial"}
+var reserved = []string{"add", "remove", "list", "passwd", "help", "winrm", "ssh", "serial", "vnc"}
 
 func main() {
 	if err := run(); err != nil {
@@ -42,6 +43,8 @@ func run() error {
 		return runList(args)
 	case "passwd":
 		return runPasswd(args)
+	case "vnc":
+		return runVnc(args)
 	case "help", "-h", "-help", "--help":
 		fmt.Print(usage)
 		return nil

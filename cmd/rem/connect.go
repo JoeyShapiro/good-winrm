@@ -19,7 +19,7 @@ import (
 // connInfo is everything needed to connect, from the command line, a saved
 // target and a saved cred.
 type connInfo struct {
-	kind     string // winrm, ssh or serial
+	kind     string // winrm, ssh, vnc or serial
 	address  string // host, or device path for serial
 	port     int    // 0 for the default; the baud rate for serial
 	username string
@@ -37,6 +37,8 @@ func defaultPort(kind string) int {
 		return 5985
 	case "ssh":
 		return 22
+	case "vnc":
+		return 5900
 	case "serial":
 		return 115200
 	}
@@ -73,6 +75,18 @@ func runConnect(args []string) error {
 		t, err := savedTarget(name)
 		if err != nil {
 			return err
+		}
+		if t.Type == "vnc" {
+			if username != "" || *userFlag != "" {
+				return errors.New("VNC has no usernames, so user@ and --user don't apply")
+			}
+			if *port != 0 {
+				t.Port = *port
+			}
+			if t.Port == 0 {
+				t.Port = defaultPort("vnc")
+			}
+			return connectVnc(t.Address, t.Port, *credName)
 		}
 		c = connInfo{kind: t.Type, address: t.Address, port: t.Port, username: username}
 	case 2:
