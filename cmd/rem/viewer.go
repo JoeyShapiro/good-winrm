@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -12,15 +13,56 @@ import (
 // viewer is the window showing a VNC desktop. Nothing is drawn from the
 // server yet, so it's a blank screen the size of the desktop.
 type viewer struct {
-	conn *good_vnc.VncConnection
+	conn     *good_vnc.VncConnection
+	pixels   []byte
+	lasttime int64
 }
 
+const (
+	FPS   = 60
+	Delay = 1000 / FPS
+)
+
 func (v *viewer) Update() error {
+	now := time.Now().UnixMilli()
+	if now-v.lasttime < Delay {
+		return nil
+	}
+
+	if err := v.conn.RequestUpdate(false); err != nil {
+		return err
+	}
+	rects, err := v.conn.ReadUpdate()
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rects {
+		v.pixels = r.Pixels
+	}
+
 	return nil
 }
 
 func (v *viewer) Draw(screen *ebiten.Image) {
-	screen.Fill(color.Gray{0x20})
+	screen.WritePixels(v.pixels)
+	timesince := time.Now().UnixMilli() - v.lasttime
+	var clr color.Color
+	switch {
+	case timesince < Delay:
+		clr = color.RGBA{0, 255, 0, 0}
+	case timesince < Delay*2:
+		clr = color.RGBA{255, 255, 0, 0}
+	default:
+		clr = color.RGBA{255, 0, 0, 0}
+	}
+	for x := 0; x < 8; x++ {
+		for y := 0; y < 8; y++ {
+			screen.Set(x, y, clr)
+		}
+	}
+
+	v.lasttime = time.Now().UnixMilli()
 }
 
 // Layout keeps the screen at the desktop's size, so ebiten scales it to
