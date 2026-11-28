@@ -1,6 +1,7 @@
 // Package good_vnc speaks RFB, the protocol VNC uses (RFC 6143). So far it
-// only does the handshake: agreeing on a version, logging in, and reading the
-// desktop's size, pixel format and name. Screen updates aren't decoded yet.
+// does the handshake: agreeing on a version, logging in, and reading the
+// desktop's size, pixel format and name. Then it can read screen updates in
+// the Raw encoding.
 package good_vnc
 
 import (
@@ -84,7 +85,10 @@ func (c *VncConnection) handshake(password func() (string, error)) error {
 	if _, err := c.conn.Write([]byte{1}); err != nil {
 		return err
 	}
-	return c.readServerInit()
+	if err := c.readServerInit(); err != nil {
+		return err
+	}
+	return c.setup()
 }
 
 // negotiateVersion reads the server's "RFB 003.00x\n" and answers with the

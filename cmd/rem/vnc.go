@@ -67,6 +67,20 @@ func showVnc(conn *good_vnc.VncConnection) error {
 	f := conn.Format
 	fmt.Printf("Connected to %q: %dx%d, %d bits per pixel (depth %d)\n",
 		conn.Name, conn.Width, conn.Height, f.BitsPerPixel, f.Depth)
+
+	if err := conn.RequestUpdate(false); err != nil {
+		return err
+	}
+	rects, err := conn.ReadUpdate()
+	if err != nil {
+		return err
+	}
+	pixels := 0
+	for _, r := range rects {
+		pixels += r.Width * r.Height
+	}
+	fmt.Printf("Got %d pixels in %d rectangles\n", pixels, len(rects))
+
 	return runViewer(conn)
 }
 
