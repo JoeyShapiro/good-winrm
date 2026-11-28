@@ -1,0 +1,61 @@
+package main
+
+import (
+	"fmt"
+	"image/color"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"good-winrm/good_vnc"
+)
+
+// viewer is the window showing a VNC desktop. Nothing is drawn from the
+// server yet, so it's a blank screen the size of the desktop.
+type viewer struct {
+	conn *good_vnc.VncConnection
+}
+
+func (v *viewer) Update() error {
+	return nil
+}
+
+func (v *viewer) Draw(screen *ebiten.Image) {
+	screen.Fill(color.Gray{0x20})
+}
+
+// Layout keeps the screen at the desktop's size, so ebiten scales it to
+// whatever size the window is, keeping its shape.
+func (v *viewer) Layout(outsideWidth, outsideHeight int) (int, int) {
+	return v.conn.Width, v.conn.Height
+}
+
+// runViewer shows conn in a window until it's closed. Like all ebiten
+// windows, it has to run on the main goroutine.
+func runViewer(conn *good_vnc.VncConnection) error {
+	width, height := fitWindow(conn.Width, conn.Height)
+	ebiten.SetWindowSize(width, height)
+	title := conn.Name
+	if title == "" {
+		title = "VNC"
+	}
+	ebiten.SetWindowTitle(fmt.Sprintf("%s - rem", title))
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	return ebiten.RunGame(&viewer{conn: conn})
+}
+
+// fitWindow shrinks width x height to fit on the monitor, keeping its shape,
+// since remote desktops are often as big as the local one.
+func fitWindow(width, height int) (int, int) {
+	m := ebiten.Monitor()
+	if m == nil {
+		return width, height
+	}
+	mw, mh := m.Size()
+	// Leave room for the title bar, dock and taskbar
+	maxW, maxH := mw*9/10, mh*9/10
+	if maxW <= 0 || maxH <= 0 || (width <= maxW && height <= maxH) {
+		return width, height
+	}
+	scale := min(float64(maxW)/float64(width), float64(maxH)/float64(height))
+	return int(float64(width) * scale), int(float64(height) * scale)
+}

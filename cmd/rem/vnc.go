@@ -13,8 +13,7 @@ import (
 
 // rem vnc host [--cred NAME] [--port N]
 //
-// For now this only logs in and shows what the server said about its
-// desktop, since there's no viewer yet.
+// Once logged in, the desktop opens in a window.
 func runVnc(args []string) error {
 	fs := newFlagSet("rem vnc")
 	port := fs.Int("port", defaultPort("vnc"), "Port")
@@ -42,11 +41,14 @@ func connectVnc(host string, port int, credName string) error {
 		return showVnc(conn)
 	}
 
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return errors.New("stdin must be a terminal")
+	// VNC has no usernames, so the prompt only names the host. A terminal is
+	// only needed if the server wants a password
+	ask := func() (string, error) {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return "", errors.New("the server wants a password, and stdin isn't a terminal to ask on")
+		}
+		return prompt(fmt.Sprintf("%s's VNC password: ", host), false)
 	}
-	// VNC has no usernames, so the prompt only names the host
-	ask := func() (string, error) { return prompt(fmt.Sprintf("%s's VNC password: ", host), false) }
 	for attempt := 1; ; attempt++ {
 		conn, err := good_vnc.NewVnc(host, port, ask)
 		if errors.Is(err, connection.ErrUnauthorized) && attempt < passwordAttempts {
@@ -65,7 +67,7 @@ func showVnc(conn *good_vnc.VncConnection) error {
 	f := conn.Format
 	fmt.Printf("Connected to %q: %dx%d, %d bits per pixel (depth %d)\n",
 		conn.Name, conn.Width, conn.Height, f.BitsPerPixel, f.Depth)
-	return nil
+	return runViewer(conn)
 }
 
 func vncLoginErr(host string, err error) error {
