@@ -69,6 +69,11 @@ func (m *menuBar) setScale(scale float64) {
 	m.face = &text.GoTextFace{Source: menuFont, Size: menuFontSize * scale}
 }
 
+// isOpen is whether a dropdown is showing.
+func (m *menuBar) isOpen() bool {
+	return m.open >= 0
+}
+
 // height is how much of the top of the screen the bar takes.
 func (m *menuBar) height() float64 {
 	return menuBarHeight * m.scale

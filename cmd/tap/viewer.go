@@ -22,12 +22,16 @@ type viewer struct {
 	menu     *menuBar
 	// The screen's size in device pixels, from Layout
 	screenWidth, screenHeight int
-	// grabbed is whether the mouse is locked into the window, like qemu,
-	// and so sent to the remote desktop
-	grabbed  bool
-	pointer  pointer
-	keyboard keyboard
-	clip     *sharedClipboard
+	// focused is whether the window had focus last frame. Input is sent to
+	// the remote desktop whenever it does
+	focused bool
+	// locked is whether the mouse is locked into the window, like qemu,
+	// for anything that needs it
+	locked     bool
+	cursorMode ebiten.CursorModeType
+	pointer    pointer
+	keyboard   keyboard
+	clip       *sharedClipboard
 }
 
 const (
@@ -45,68 +49,98 @@ func (v *viewer) Update() error {
 	}
 	v.clip.fromRemote(v.conn)
 
-	switch {
-	case !v.grabbed && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
-		x, y := ebiten.CursorPosition()
-		if v.menu.click(float64(x), float64(y)) {
-			return nil
+	if focused := ebiten.IsFocused(); focused != v.focused {
+		v.focused = focused
+		if !focused {
+			// Key and button releases go to whatever has focus now, so
+			// let go of everything here instead of leaving it stuck down
+			v.lock(false)
+			if err := v.keyboard.stop(v.conn); err != nil {
+				return err
+			}
+			return v.pointer.stop(v.conn)
 		}
-		return v.grab(true)
-	case v.grabbed && releasePressed():
-		return v.grab(false)
-	case v.grabbed && !ebiten.IsFocused():
-		// Switching apps some other way shouldn't leave the mouse stuck
-		return v.grab(false)
-	case v.grabbed:
-		_, scale := v.desktopBox()
-		if err := v.pointer.update(v.conn, scale); err != nil {
+		// A click that focuses the window is for the window, not the
+		// desktop under it
+		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			v.pointer.ignoreLeft = true
+		}
+		// Coming back to the window is when what was copied elsewhere is
+		// wanted remotely
+		if err := v.clip.toRemote(v.conn); err != nil {
 			return err
 		}
-		return v.keyboard.update(v.conn)
 	}
-	return nil
+	if !v.focused {
+		return nil
+	}
+
+	// Checked before the keyboard, so the G isn't sent
+	if lockPressed() {
+		v.lock(!v.locked)
+		return nil
+	}
+
+	desktop, scale := v.desktopBox()
+	over := v.locked
+	if !v.locked {
+		x, y := ebiten.CursorPosition()
+		fx, fy := float64(x), float64(y)
+		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && v.menu.click(fx, fy) {
+			v.pointer.ignoreLeft = true
+		}
+		over = desktop.contains(fx, fy) && !v.menu.isOpen()
+		// The remote desktop draws its own cursor
+		if over {
+			v.setCursorMode(ebiten.CursorModeHidden)
+		} else {
+			v.setCursorMode(ebiten.CursorModeVisible)
+		}
+	}
+	if err := v.pointer.update(v.conn, desktop, scale, v.locked, over); err != nil {
+		return err
+	}
+	return v.keyboard.update(v.conn)
 }
 
-// releaseKeys names the keys releasePressed checks for, the way the keyboard
+// lockKeys names the keys lockPressed checks for, the way the keyboard
 // labels them. runtime.GOOS is a constant, so the other name is compiled out.
-func releaseKeys() string {
+func lockKeys() string {
 	if runtime.GOOS == "darwin" {
 		return "Ctrl+Option+G"
 	}
 	return "Ctrl+Alt+G"
 }
 
-// releasePressed is whether Ctrl+Alt+G was just pressed, qemu's key for
-// letting go of the mouse. Alt is Option on a Mac.
-func releasePressed() bool {
+// lockPressed is whether Ctrl+Alt+G was just pressed, qemu's key for
+// locking the mouse in and letting go of it. Alt is Option on a Mac.
+func lockPressed() bool {
 	return ebiten.IsKeyPressed(ebiten.KeyControl) && ebiten.IsKeyPressed(ebiten.KeyAlt) &&
 		inpututil.IsKeyJustPressed(ebiten.KeyG)
 }
 
-// grab locks the mouse into the window and hides it, since the remote
-// desktop draws its own, and starts sending it and the keyboard; or lets
-// them go. The title
-// says how to get out, since the key is easy to forget.
-func (v *viewer) grab(grabbed bool) error {
-	v.grabbed = grabbed
-	if grabbed {
-		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
-		// Clicking in is when what was copied locally is wanted remotely
-		if err := v.clip.toRemote(v.conn); err != nil {
-			return err
-		}
-		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, releaseKeys()))
-		// Start the remote mouse where the click was on the desktop
-		b, scale := v.desktopBox()
-		x, y := ebiten.CursorPosition()
-		return v.pointer.start(v.conn, (float64(x)-b.x)/scale, (float64(y)-b.y)/scale)
+// lock locks the mouse into the window and hides it, or lets it go. The
+// title says how to get out, since the key is easy to forget.
+func (v *viewer) lock(locked bool) {
+	if locked == v.locked {
+		return
 	}
-	ebiten.SetCursorMode(ebiten.CursorModeVisible)
+	v.locked = locked
+	if locked {
+		v.setCursorMode(ebiten.CursorModeCaptured)
+		v.pointer.lock()
+		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, lockKeys()))
+		return
+	}
+	v.setCursorMode(ebiten.CursorModeVisible)
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
-	if err := v.keyboard.stop(v.conn); err != nil {
-		return err
+}
+
+func (v *viewer) setCursorMode(mode ebiten.CursorModeType) {
+	if mode != v.cursorMode {
+		v.cursorMode = mode
+		ebiten.SetCursorMode(mode)
 	}
-	return v.pointer.stop(v.conn)
 }
 
 func (v *viewer) Draw(screen *ebiten.Image) {
@@ -136,9 +170,9 @@ func (v *viewer) Draw(screen *ebiten.Image) {
 	op.GeoM.Translate(b.x, b.y)
 	screen.DrawImage(v.desktop, op)
 
-	// The grabbed mouse is hidden, so it shouldn't light up the menu
+	// The locked mouse is hidden, so it shouldn't light up the menu
 	mouseX, mouseY := -1.0, -1.0
-	if !v.grabbed {
+	if !v.locked {
 		x, y := ebiten.CursorPosition()
 		mouseX, mouseY = float64(x), float64(y)
 	}

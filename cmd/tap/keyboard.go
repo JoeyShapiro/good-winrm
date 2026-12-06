@@ -7,8 +7,8 @@ import (
 	"good-winrm/good_vnc"
 )
 
-// keyboard sends the local keys to the remote desktop while the mouse is
-// grabbed.
+// keyboard sends the local keys to the remote desktop while the window has
+// focus.
 type keyboard struct {
 	// held is what each key sent when pressed, so its release sends the same
 	// thing, even if Shift was let go of first
@@ -37,7 +37,7 @@ func (k *keyboard) update(conn *good_vnc.VncConnection) error {
 
 	k.keys = inpututil.AppendJustReleasedKeys(k.keys[:0])
 	for _, key := range k.keys {
-		// Keys held down before grabbing were never sent
+		// Keys held down before the window had focus were never sent
 		keysym, ok := k.held[key]
 		if !ok {
 			continue
@@ -50,8 +50,8 @@ func (k *keyboard) update(conn *good_vnc.VncConnection) error {
 	return nil
 }
 
-// stop releases every key still held, like the Ctrl and Alt of the key
-// that lets go of the mouse, so none are stuck down remotely.
+// stop releases every key still held when the window loses focus, since
+// their releases will go elsewhere, so none are stuck down remotely.
 func (k *keyboard) stop(conn *good_vnc.VncConnection) error {
 	for key, keysym := range k.held {
 		delete(k.held, key)

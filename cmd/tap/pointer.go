@@ -6,36 +6,31 @@ import (
 	"good-winrm/good_vnc"
 )
 
-// pointer sends the local mouse to the remote desktop while it's grabbed.
-// Grabbed, ebiten's cursor position stops being a spot in the window and
-// just counts movement, so the remote position is kept here and the
-// movement added to it, scaled from screen pixels to remote ones.
+// pointer sends the local mouse to the remote desktop. Normally the remote
+// mouse goes wherever the local one is over the desktop. Locked, ebiten's
+// cursor position stops being a spot in the window and just counts
+// movement, so the movement is added to where the remote mouse was.
 type pointer struct {
 	x, y       int     // on the remote screen, as last sent
-	fx, fy     float64 // the same, keeping movement smaller than a pixel
-	rawX, rawY int     // ebiten's cursor position last frame
+	fx, fy     float64 // the same, keeping locked movement smaller than a pixel
+	rawX, rawY int     // ebiten's cursor position last frame, when locked
 	buttons    uint8
-	// ignoreLeft is set while the click that grabbed the mouse is still
-	// held, so it isn't sent as a click
+	// ignoreLeft is set while a click that wasn't for the remote desktop,
+	// like one on the menu bar, is still held
 	ignoreLeft bool
 	// Scrolling not sent yet, since touchpads scroll in fractions of a step
 	wheelX, wheelY float64
 }
 
-// start begins sending from x, y on the remote screen.
-func (p *pointer) start(conn *good_vnc.VncConnection, x, y float64) error {
+// lock starts counting movement from where the remote mouse is.
+func (p *pointer) lock() {
 	p.rawX, p.rawY = ebiten.CursorPosition()
-	p.fx = clamp(x, 0, float64(conn.Width-1))
-	p.fy = clamp(y, 0, float64(conn.Height-1))
-	p.x, p.y = int(p.fx), int(p.fy)
-	p.buttons = 0
-	p.ignoreLeft = true
-	p.wheelX, p.wheelY = 0, 0
-	return conn.SendPointer(p.x, p.y, p.buttons)
+	p.fx, p.fy = float64(p.x), float64(p.y)
 }
 
 // stop lets go of any buttons still held, so none are stuck down remotely.
 func (p *pointer) stop(conn *good_vnc.VncConnection) error {
+	p.wheelX, p.wheelY = 0, 0
 	if p.buttons == 0 {
 		return nil
 	}
@@ -43,13 +38,23 @@ func (p *pointer) stop(conn *good_vnc.VncConnection) error {
 	return conn.SendPointer(p.x, p.y, p.buttons)
 }
 
-// update sends whatever the mouse did this frame. scale is screen pixels
-// per remote pixel, so the remote mouse keeps up with the local one.
-func (p *pointer) update(conn *good_vnc.VncConnection, scale float64) error {
+// update sends whatever the mouse did this frame. desktop is where the
+// desktop is drawn, scale is screen pixels per remote pixel, and over is
+// whether the mouse is over the desktop, rather than the menu bar or the
+// border around it. Locked, it's always over.
+func (p *pointer) update(conn *good_vnc.VncConnection, desktop box, scale float64, locked, over bool) error {
 	rawX, rawY := ebiten.CursorPosition()
-	p.fx = clamp(p.fx+float64(rawX-p.rawX)/scale, 0, float64(conn.Width-1))
-	p.fy = clamp(p.fy+float64(rawY-p.rawY)/scale, 0, float64(conn.Height-1))
-	p.rawX, p.rawY = rawX, rawY
+	if locked {
+		// Scaled so the remote mouse keeps up with the local one
+		p.fx += float64(rawX-p.rawX) / scale
+		p.fy += float64(rawY-p.rawY) / scale
+		p.rawX, p.rawY = rawX, rawY
+	} else {
+		p.fx = (float64(rawX) - desktop.x) / scale
+		p.fy = (float64(rawY) - desktop.y) / scale
+	}
+	p.fx = clamp(p.fx, 0, float64(conn.Width-1))
+	p.fy = clamp(p.fy, 0, float64(conn.Height-1))
 	x, y := int(p.fx), int(p.fy)
 
 	if p.ignoreLeft && !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
@@ -65,12 +70,23 @@ func (p *pointer) update(conn *good_vnc.VncConnection, scale float64) error {
 	if ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight) {
 		buttons |= good_vnc.ButtonRight
 	}
+	if !over {
+		// Off the desktop, buttons can only be held from a drag that
+		// started on it, which keeps going at the edge
+		buttons &= p.buttons
+		if buttons == 0 && p.buttons == 0 {
+			return nil
+		}
+	}
 
 	if x != p.x || y != p.y || buttons != p.buttons {
 		p.x, p.y, p.buttons = x, y, buttons
 		if err := conn.SendPointer(x, y, buttons); err != nil {
 			return err
 		}
+	}
+	if !over {
+		return nil
 	}
 
 	// Positive is up and left, like moving the content down and right
