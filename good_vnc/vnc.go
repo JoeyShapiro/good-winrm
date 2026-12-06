@@ -56,10 +56,12 @@ type VncConnection struct {
 	writeMu sync.Mutex
 
 	// Kept up to date by updateLoop
-	mu     sync.Mutex
-	pixels []byte
-	dirty  bool
-	err    error
+	mu           sync.Mutex
+	pixels       []byte
+	dirty        bool
+	err          error
+	clipboard    string // text last copied on the remote
+	clipboardNew bool   // whether Clipboard hasn't returned it yet
 }
 
 // NewVnc connects, logs in, and keeps the screen up to date in the

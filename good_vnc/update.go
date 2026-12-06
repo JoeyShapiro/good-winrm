@@ -99,7 +99,8 @@ func (c *VncConnection) requestUpdate(incremental bool) error {
 }
 
 // readUpdate waits for the server's answer to requestUpdate. Other messages
-// that come first, like the bell, are skipped.
+// that come first are dealt with: the clipboard is kept for Clipboard, and
+// the bell is ignored.
 func (c *VncConnection) readUpdate() ([]rect, error) {
 	for {
 		var msgType [1]byte
@@ -112,7 +113,7 @@ func (c *VncConnection) readUpdate() ([]rect, error) {
 		case msgBell:
 			// Nothing follows it
 		case msgServerCutText:
-			if err := c.skipCutText(); err != nil {
+			if err := c.readCutText(); err != nil {
 				return nil, err
 			}
 		case msgSetColorMapEntries:
@@ -163,19 +164,6 @@ func (c *VncConnection) readFramebufferUpdate() ([]rect, error) {
 		rects = append(rects, r)
 	}
 	return rects, nil
-}
-
-// skipCutText reads past the server's clipboard, which isn't used yet.
-func (c *VncConnection) skipCutText() error {
-	var header struct {
-		Padding [3]byte
-		Length  uint32
-	}
-	if err := binary.Read(c.conn, binary.BigEndian, &header); err != nil {
-		return err
-	}
-	_, err := io.CopyN(io.Discard, c.conn, int64(header.Length))
-	return err
 }
 
 func boolByte(b bool) byte {

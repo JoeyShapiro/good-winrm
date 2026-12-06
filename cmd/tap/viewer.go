@@ -27,6 +27,7 @@ type viewer struct {
 	grabbed  bool
 	pointer  pointer
 	keyboard keyboard
+	clip     *sharedClipboard
 }
 
 const (
@@ -42,6 +43,7 @@ func (v *viewer) Update() error {
 	if v.conn.IsDirty() {
 		v.conn.Pixels(v.pixels)
 	}
+	v.clip.fromRemote(v.conn)
 
 	switch {
 	case !v.grabbed && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
@@ -89,6 +91,10 @@ func (v *viewer) grab(grabbed bool) error {
 	v.grabbed = grabbed
 	if grabbed {
 		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
+		// Clicking in is when what was copied locally is wanted remotely
+		if err := v.clip.toRemote(v.conn); err != nil {
+			return err
+		}
 		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, releaseKeys()))
 		// Start the remote mouse where the click was on the desktop
 		b, scale := v.desktopBox()
@@ -187,6 +193,7 @@ func runViewer(conn *good_vnc.VncConnection) error {
 		pixels:  make([]byte, conn.Width*conn.Height*4),
 		desktop: ebiten.NewImage(conn.Width, conn.Height),
 		menu:    newMenuBar(),
+		clip:    newSharedClipboard(),
 	})
 }
 
