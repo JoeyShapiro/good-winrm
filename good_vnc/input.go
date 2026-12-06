@@ -4,6 +4,7 @@ import "encoding/binary"
 
 // Client to server input message types (RFC 6143 7.5).
 const (
+	msgKeyEvent     = 4
 	msgPointerEvent = 5
 )
 
@@ -18,6 +19,14 @@ const (
 	WheelLeft    = 1 << 5
 	WheelRight   = 1 << 6
 )
+
+// SendKey presses or releases a key, named by its X11 keysym: the character
+// for printable keys, like 'a' or 'A', and 0xff00 and up for the rest.
+func (c *VncConnection) SendKey(keysym uint32, down bool) error {
+	msg := []byte{msgKeyEvent, boolByte(down), 0, 0} // 2 bytes of padding
+	msg = binary.BigEndian.AppendUint32(msg, keysym)
+	return c.write(msg)
+}
 
 // SendPointer moves the mouse to x, y on the remote screen with buttons held
 // down. A button is released by sending again without it.

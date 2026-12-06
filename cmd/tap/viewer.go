@@ -20,8 +20,9 @@ type viewer struct {
 	lasttime int64
 	// grabbed is whether the mouse is locked into the window, like qemu,
 	// and so sent to the remote desktop
-	grabbed bool
-	pointer pointer
+	grabbed  bool
+	pointer  pointer
+	keyboard keyboard
 }
 
 const (
@@ -47,7 +48,10 @@ func (v *viewer) Update() error {
 		// Switching apps some other way shouldn't leave the mouse stuck
 		return v.grab(false)
 	case v.grabbed:
-		return v.pointer.update(v.conn)
+		if err := v.pointer.update(v.conn); err != nil {
+			return err
+		}
+		return v.keyboard.update(v.conn)
 	}
 	return nil
 }
@@ -69,7 +73,8 @@ func releasePressed() bool {
 }
 
 // grab locks the mouse into the window and hides it, since the remote
-// desktop draws its own, and starts sending it; or lets it go. The title
+// desktop draws its own, and starts sending it and the keyboard; or lets
+// them go. The title
 // says how to get out, since the key is easy to forget.
 func (v *viewer) grab(grabbed bool) error {
 	v.grabbed = grabbed
@@ -80,6 +85,9 @@ func (v *viewer) grab(grabbed bool) error {
 	}
 	ebiten.SetCursorMode(ebiten.CursorModeVisible)
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
+	if err := v.keyboard.stop(v.conn); err != nil {
+		return err
+	}
 	return v.pointer.stop(v.conn)
 }
 
