@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"good-winrm/good_vnc"
 )
@@ -13,8 +14,11 @@ import (
 // viewer is the window showing a VNC desktop.
 type viewer struct {
 	conn     *good_vnc.VncConnection
+	title    string
 	pixels   []byte
 	lasttime int64
+	// grabbed is whether the mouse is locked into the window, like qemu
+	grabbed bool
 }
 
 const (
@@ -30,7 +34,38 @@ func (v *viewer) Update() error {
 	if v.conn.IsDirty() {
 		v.conn.Pixels(v.pixels)
 	}
+
+	switch {
+	case !v.grabbed && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+		v.grab(true)
+	case v.grabbed && releasePressed():
+		v.grab(false)
+	case v.grabbed && !ebiten.IsFocused():
+		// Switching apps some other way shouldn't leave the mouse stuck
+		v.grab(false)
+	}
 	return nil
+}
+
+// releasePressed is whether Ctrl+Alt+G was just pressed, qemu's key for
+// letting go of the mouse. Alt is Option on a Mac.
+func releasePressed() bool {
+	return ebiten.IsKeyPressed(ebiten.KeyControl) && ebiten.IsKeyPressed(ebiten.KeyAlt) &&
+		inpututil.IsKeyJustPressed(ebiten.KeyG)
+}
+
+// grab locks the mouse into the window and hides it, since the remote
+// desktop draws its own, or lets it go. The title says how to get out,
+// since the key is easy to forget.
+func (v *viewer) grab(grabbed bool) {
+	v.grabbed = grabbed
+	if grabbed {
+		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
+		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (Ctrl+Alt+G to release mouse)", v.title))
+	} else {
+		ebiten.SetCursorMode(ebiten.CursorModeVisible)
+		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
+	}
 }
 
 func (v *viewer) Draw(screen *ebiten.Image) {
@@ -71,11 +106,9 @@ func runViewer(conn *good_vnc.VncConnection) error {
 	}
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", title))
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	// The remote desktop draws its own cursor, so ours would be a second one.
-	// Hidden only applies over the window, unlike captured, which traps it
-	ebiten.SetCursorMode(ebiten.CursorModeHidden)
 	return ebiten.RunGame(&viewer{
-		conn: conn,
+		conn:  conn,
+		title: title,
 		// A copy of the screen, taken whenever it changes
 		pixels: make([]byte, conn.Width*conn.Height*4),
 	})
