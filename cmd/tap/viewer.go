@@ -71,6 +71,9 @@ func runViewer(conn *good_vnc.VncConnection) error {
 	}
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", title))
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	// The remote desktop draws its own cursor, so ours would be a second one.
+	// Hidden only applies over the window, unlike captured, which traps it
+	ebiten.SetCursorMode(ebiten.CursorModeHidden)
 	return ebiten.RunGame(&viewer{
 		conn: conn,
 		// A copy of the screen, taken whenever it changes
