@@ -10,8 +10,7 @@ import (
 	"good-winrm/good_vnc"
 )
 
-// viewer is the window showing a VNC desktop. Nothing is drawn from the
-// server yet, so it's a blank screen the size of the desktop.
+// viewer is the window showing a VNC desktop.
 type viewer struct {
 	conn     *good_vnc.VncConnection
 	pixels   []byte
@@ -24,38 +23,13 @@ const (
 )
 
 func (v *viewer) Update() error {
-	now := time.Now().UnixMilli()
-	if now-v.lasttime < Delay {
-		return nil
-	}
-
-	if err := v.conn.RequestUpdate(false); err != nil {
+	// Updates come in the background, so this only picks up the latest
+	if err := v.conn.Err(); err != nil {
 		return err
 	}
-	rects, err := v.conn.ReadUpdate()
-	if err != nil {
-		return err
+	if v.conn.IsDirty() {
+		v.conn.Pixels(v.pixels)
 	}
-
-	// Copy each rectangle into the screen a row at a time, since a row of the
-	// rectangle is only part of a row of the screen
-	const bytesPerPixel = 4
-	stride := v.conn.Width * bytesPerPixel
-	for _, rect := range rects {
-		rowLen := rect.Width * bytesPerPixel
-		for row := 0; row < rect.Height; row++ {
-			src := rect.Pixels[row*rowLen : (row+1)*rowLen]
-			start := (rect.Y+row)*stride + rect.X*bytesPerPixel
-			dst := v.pixels[start : start+rowLen]
-			copy(dst, src)
-			// The 4th byte is unused padding in rgbx, but ebiten reads it as
-			// alpha, so make every pixel opaque
-			for i := 3; i < rowLen; i += bytesPerPixel {
-				dst[i] = 0xff
-			}
-		}
-	}
-
 	return nil
 }
 
@@ -99,7 +73,7 @@ func runViewer(conn *good_vnc.VncConnection) error {
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	return ebiten.RunGame(&viewer{
 		conn: conn,
-		// The whole screen, which rectangles are copied into as they come
+		// A copy of the screen, taken whenever it changes
 		pixels: make([]byte, conn.Width*conn.Height*4),
 	})
 }

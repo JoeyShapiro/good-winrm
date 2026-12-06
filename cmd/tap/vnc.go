@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"golang.org/x/term"
 
@@ -34,7 +35,7 @@ func connectVnc(host string, port int, credName string) error {
 			return err
 		}
 		// Retrying a saved password only risks the server locking us out
-		conn, err := good_vnc.NewVnc(host, port, func() (string, error) { return cred.Password, nil })
+		conn, err := good_vnc.NewVnc(host, port, func() (string, error) { return cred.Password, nil }, vncOptions)
 		if err != nil {
 			return vncLoginErr(host, err)
 		}
@@ -50,7 +51,7 @@ func connectVnc(host string, port int, credName string) error {
 		return prompt(fmt.Sprintf("%s's VNC password: ", host), false)
 	}
 	for attempt := 1; ; attempt++ {
-		conn, err := good_vnc.NewVnc(host, port, ask)
+		conn, err := good_vnc.NewVnc(host, port, ask, vncOptions)
 		if errors.Is(err, connection.ErrUnauthorized) && attempt < passwordAttempts {
 			fmt.Fprintln(os.Stderr, "Permission denied, please try again.")
 			continue
@@ -61,6 +62,9 @@ func connectVnc(host string, port int, credName string) error {
 		return showVnc(conn)
 	}
 }
+
+// vncOptions asks for updates as often as the viewer draws.
+var vncOptions = &good_vnc.Options{UpdateInterval: time.Second / FPS}
 
 func showVnc(conn *good_vnc.VncConnection) error {
 	defer conn.Close()

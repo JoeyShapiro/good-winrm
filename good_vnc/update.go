@@ -46,8 +46,8 @@ var rgbx = PixelFormat{
 // bytesPerPixel goes with rgbx.
 const bytesPerPixel = 4
 
-// Rect is part of the screen that changed.
-type Rect struct {
+// rect is part of the screen that changed.
+type rect struct {
 	X, Y, Width, Height int
 	// Pixels are Width*Height pixels in rgbx, a row at a time
 	Pixels []byte
@@ -86,10 +86,10 @@ func (c *VncConnection) setEncodings(encodings ...int32) error {
 	return err
 }
 
-// RequestUpdate asks for the whole screen, or with incremental, only the
+// requestUpdate asks for the whole screen, or with incremental, only the
 // parts that changed since the last update. The server answers when it has
 // something, which for incremental can be a long time.
-func (c *VncConnection) RequestUpdate(incremental bool) error {
+func (c *VncConnection) requestUpdate(incremental bool) error {
 	msg := []byte{msgFramebufferUpdateRequest, boolByte(incremental)}
 	msg = binary.BigEndian.AppendUint16(msg, 0) // x
 	msg = binary.BigEndian.AppendUint16(msg, 0) // y
@@ -99,9 +99,9 @@ func (c *VncConnection) RequestUpdate(incremental bool) error {
 	return err
 }
 
-// ReadUpdate waits for the server's answer to RequestUpdate. Other messages
+// readUpdate waits for the server's answer to requestUpdate. Other messages
 // that come first, like the bell, are skipped.
-func (c *VncConnection) ReadUpdate() ([]Rect, error) {
+func (c *VncConnection) readUpdate() ([]rect, error) {
 	for {
 		var msgType [1]byte
 		if _, err := io.ReadFull(c.conn, msgType[:]); err != nil {
@@ -125,7 +125,7 @@ func (c *VncConnection) ReadUpdate() ([]Rect, error) {
 	}
 }
 
-func (c *VncConnection) readFramebufferUpdate() ([]Rect, error) {
+func (c *VncConnection) readFramebufferUpdate() ([]rect, error) {
 	var header struct {
 		Padding uint8
 		Count   uint16
@@ -134,7 +134,7 @@ func (c *VncConnection) readFramebufferUpdate() ([]Rect, error) {
 		return nil, err
 	}
 
-	rects := make([]Rect, 0, header.Count)
+	rects := make([]rect, 0, header.Count)
 	for range header.Count {
 		var rh struct {
 			X, Y, Width, Height uint16
@@ -143,7 +143,7 @@ func (c *VncConnection) readFramebufferUpdate() ([]Rect, error) {
 		if err := binary.Read(c.conn, binary.BigEndian, &rh); err != nil {
 			return nil, err
 		}
-		r := Rect{X: int(rh.X), Y: int(rh.Y), Width: int(rh.Width), Height: int(rh.Height)}
+		r := rect{X: int(rh.X), Y: int(rh.Y), Width: int(rh.Width), Height: int(rh.Height)}
 		// Also stops a broken server making us allocate gigabytes
 		if r.X+r.Width > c.Width || r.Y+r.Height > c.Height {
 			return nil, fmt.Errorf("server sent a %dx%d rectangle at %d,%d, off the %dx%d screen",

@@ -1,7 +1,7 @@
 // Package good_vnc speaks RFB, the protocol VNC uses (RFC 6143). So far it
 // does the handshake: agreeing on a version, logging in, and reading the
-// desktop's size, pixel format and name. Then it can read screen updates in
-// the Raw encoding.
+// desktop's size, pixel format and name. Then it keeps a copy of the screen
+// up to date in the background, from updates in the Raw encoding.
 package good_vnc
 
 import (
@@ -13,6 +13,7 @@ import (
 	"math/bits"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	"good-winrm/connection"
@@ -50,11 +51,26 @@ type VncConnection struct {
 	Width, Height int
 	Format        PixelFormat
 	Name          string // the desktop's name
+
+	// Kept up to date by updateLoop
+	mu     sync.Mutex
+	pixels []byte
+	dirty  bool
+	err    error
 }
 
-// NewVnc connects and logs in. password is only called if the server asks
-// for one, since many VNC servers don't.
-func NewVnc(host string, port int, password func() (string, error)) (*VncConnection, error) {
+// NewVnc connects, logs in, and keeps the screen up to date in the
+// background. password is only called if the server asks for one, since many
+// VNC servers don't.
+func NewVnc(host string, port int, password func() (string, error), opts *Options) (*VncConnection, error) {
+	if opts == nil {
+		opts = &Options{}
+	}
+	interval := opts.UpdateInterval
+	if interval == 0 {
+		interval = defaultUpdateInterval
+	}
+
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), handshakeTimeout)
 	if err != nil {
 		return nil, err
@@ -66,6 +82,9 @@ func NewVnc(host string, port int, password func() (string, error)) (*VncConnect
 		return nil, err
 	}
 	conn.SetDeadline(time.Time{})
+
+	c.pixels = newScreen(c.Width, c.Height)
+	go c.updateLoop(interval)
 	return c, nil
 }
 
