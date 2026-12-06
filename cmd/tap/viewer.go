@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"runtime"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -51,6 +52,15 @@ func (v *viewer) Update() error {
 	return nil
 }
 
+// releaseKeys names the keys releasePressed checks for, the way the keyboard
+// labels them. runtime.GOOS is a constant, so the other name is compiled out.
+func releaseKeys() string {
+	if runtime.GOOS == "darwin" {
+		return "Ctrl+Option+G"
+	}
+	return "Ctrl+Alt+G"
+}
+
 // releasePressed is whether Ctrl+Alt+G was just pressed, qemu's key for
 // letting go of the mouse. Alt is Option on a Mac.
 func releasePressed() bool {
@@ -65,7 +75,7 @@ func (v *viewer) grab(grabbed bool) error {
 	v.grabbed = grabbed
 	if grabbed {
 		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
-		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (Ctrl+Alt+G to release mouse)", v.title))
+		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, releaseKeys()))
 		return v.pointer.start(v.conn)
 	}
 	ebiten.SetCursorMode(ebiten.CursorModeVisible)
