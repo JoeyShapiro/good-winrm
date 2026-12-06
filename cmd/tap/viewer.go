@@ -37,8 +37,23 @@ func (v *viewer) Update() error {
 		return err
 	}
 
-	for _, r := range rects {
-		v.pixels = r.Pixels
+	// Copy each rectangle into the screen a row at a time, since a row of the
+	// rectangle is only part of a row of the screen
+	const bytesPerPixel = 4
+	stride := v.conn.Width * bytesPerPixel
+	for _, rect := range rects {
+		rowLen := rect.Width * bytesPerPixel
+		for row := 0; row < rect.Height; row++ {
+			src := rect.Pixels[row*rowLen : (row+1)*rowLen]
+			start := (rect.Y+row)*stride + rect.X*bytesPerPixel
+			dst := v.pixels[start : start+rowLen]
+			copy(dst, src)
+			// The 4th byte is unused padding in rgbx, but ebiten reads it as
+			// alpha, so make every pixel opaque
+			for i := 3; i < rowLen; i += bytesPerPixel {
+				dst[i] = 0xff
+			}
+		}
 	}
 
 	return nil
@@ -82,7 +97,11 @@ func runViewer(conn *good_vnc.VncConnection) error {
 	}
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", title))
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
-	return ebiten.RunGame(&viewer{conn: conn})
+	return ebiten.RunGame(&viewer{
+		conn: conn,
+		// The whole screen, which rectangles are copied into as they come
+		pixels: make([]byte, conn.Width*conn.Height*4),
+	})
 }
 
 // fitWindow shrinks width x height to fit on the monitor, keeping its shape,
