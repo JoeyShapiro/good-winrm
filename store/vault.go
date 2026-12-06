@@ -12,14 +12,14 @@ import (
 )
 
 // Creds are encrypted with a random data key. The data key is stored
-// encrypted with a key derived from the rem password by Argon2id, so
+// encrypted with a key derived from the tap password by Argon2id, so
 // changing the password only re-encrypts the data key. Everything is
 // encrypted with XChaCha20-Poly1305, whose random 24 byte nonces are safe to
 // pick without tracking which were used.
 
 var (
-	ErrWrongPassword = errors.New("incorrect rem password")
-	ErrNoVault       = errors.New("no rem password set")
+	ErrWrongPassword = errors.New("incorrect tap password")
+	ErrNoVault       = errors.New("no tap password set")
 )
 
 // kdfParams are Argon2id's costs. They're stored with the vault, so they
@@ -47,10 +47,10 @@ const (
 
 // Additional data binds each ciphertext to what it is, so one can't be
 // swapped in for another in the database.
-const vaultAD = "rem vault key"
+const vaultAD = "tap vault key"
 
 func credAD(name string) []byte {
-	return []byte("rem cred " + name)
+	return []byte("tap cred " + name)
 }
 
 // Key is the unlocked data key.
@@ -82,7 +82,7 @@ func (s *Store) HasVault() (bool, error) {
 	return n > 0, err
 }
 
-// CreateVault sets the rem password, with a new data key.
+// CreateVault sets the tap password, with a new data key.
 func (s *Store) CreateVault(password string) (*Key, error) {
 	data := make([]byte, keySize)
 	rand.Read(data)
@@ -98,7 +98,7 @@ func (s *Store) CreateVault(password string) (*Key, error) {
 	_, err = s.db.Exec("INSERT INTO vault (id, salt, time, memory, threads, nonce, wrapped_key) VALUES (1, ?, ?, ?, ?, ?, ?)",
 		salt, defaultParams.time, defaultParams.memory, defaultParams.threads, nonce, wrapped)
 	if isUniqueErr(err) {
-		return nil, errors.New("a rem password is already set")
+		return nil, errors.New("a tap password is already set")
 	}
 	return key, err
 }
@@ -130,7 +130,7 @@ func (s *Store) Unlock(password string) (*Key, error) {
 	return newKey(data)
 }
 
-// ChangePassword re-encrypts the data key with a new rem password. Creds
+// ChangePassword re-encrypts the data key with a new tap password. Creds
 // stay as they are.
 func (s *Store) ChangePassword(key *Key, password string) error {
 	salt, nonce, wrapped, err := wrap(key.data, password, defaultParams)

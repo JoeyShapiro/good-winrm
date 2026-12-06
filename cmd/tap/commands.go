@@ -21,10 +21,10 @@ func openStore() (*store.Store, error) {
 	return store.Open(path)
 }
 
-// rem add target <name> <winrm|ssh|vnc> <address> [--port N]
-// rem add cred <name> <username>
+// tap add target <name> <winrm|ssh|vnc> <address> [--port N]
+// tap add cred <name> <username>
 func runAdd(args []string) error {
-	fs := newFlagSet("rem add")
+	fs := newFlagSet("tap add")
 	port := fs.Int("port", 0, "Port (default 5985 for winrm, 22 for ssh, 5900 for vnc)")
 	positional := parseArgs(fs, args)
 	if len(positional) == 0 {
@@ -47,7 +47,7 @@ func runAdd(args []string) error {
 			return err
 		}
 		if t.Type == "serial" {
-			return errors.New("serial devices aren't saved, since many devices share a port; use rem serial <device>")
+			return errors.New("serial devices aren't saved, since many devices share a port; use tap serial <device>")
 		}
 		if !slices.Contains(store.Types, t.Type) {
 			return fmt.Errorf("unknown target type %q (want %s)", t.Type, strings.Join(store.Types, ", "))
@@ -84,9 +84,9 @@ func runAdd(args []string) error {
 	return nil
 }
 
-// rem remove <target|cred> <name>
+// tap remove <target|cred> <name>
 func runRemove(args []string) error {
-	fs := newFlagSet("rem remove")
+	fs := newFlagSet("tap remove")
 	positional := parseArgs(fs, args)
 	if len(positional) != 2 {
 		exitUsage(fs)
@@ -108,9 +108,9 @@ func runRemove(args []string) error {
 	return nil
 }
 
-// rem list
+// tap list
 func runList(args []string) error {
-	fs := newFlagSet("rem list")
+	fs := newFlagSet("tap list")
 	if len(parseArgs(fs, args)) != 0 {
 		exitUsage(fs)
 	}
@@ -151,9 +151,9 @@ func runList(args []string) error {
 		portRows = append(portRows, []string{p})
 	}
 
-	printTable([]string{"TARGET", "TYPE", "ADDRESS", "PORT"}, targetRows, "(none, see rem add target)")
+	printTable([]string{"TARGET", "TYPE", "ADDRESS", "PORT"}, targetRows, "(none, see tap add target)")
 	fmt.Println()
-	printTable([]string{"CRED", "USERNAME"}, credRows, "(none, see rem add cred)")
+	printTable([]string{"CRED", "USERNAME"}, credRows, "(none, see tap add cred)")
 	fmt.Println()
 	printTable([]string{"SERIAL PORT"}, portRows, "(none found)")
 	return nil

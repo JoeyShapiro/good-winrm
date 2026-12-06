@@ -68,18 +68,18 @@ type Store struct {
 	db *sql.DB
 }
 
-// DefaultPath is $REM_DB, or rem.db in the OS's config directory:
-// ~/Library/Application Support/rem on macOS, $XDG_CONFIG_HOME/rem (usually
-// ~/.config/rem) on Linux, and %AppData%\rem on Windows.
+// DefaultPath is $TAP_DB, or tap.db in the OS's config directory:
+// ~/Library/Application Support/tap on macOS, $XDG_CONFIG_HOME/tap (usually
+// ~/.config/tap) on Linux, and %AppData%\tap on Windows.
 func DefaultPath() (string, error) {
-	if path := os.Getenv("REM_DB"); path != "" {
+	if path := os.Getenv("TAP_DB"); path != "" {
 		return path, nil
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "rem", "rem.db"), nil
+	return filepath.Join(dir, "tap", "tap.db"), nil
 }
 
 // Open opens the store at path, creating it if needed.
@@ -113,7 +113,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if version > len(migrations) {
-		return fmt.Errorf("database is from a newer version of rem (schema %d)", version)
+		return fmt.Errorf("database is from a newer version of tap (schema %d)", version)
 	}
 	for i := version; i < len(migrations); i++ {
 		tx, err := s.db.Begin()

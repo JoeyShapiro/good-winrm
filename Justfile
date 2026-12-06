@@ -16,13 +16,13 @@ vm:
         -net nic -net user,hostfwd=tcp::5985-:5985,hostfwd=tcp::5986-:5986
 
 image:
-    docker build -t rem-test .
+    docker build -t tap-test .
 
 ssh: image
-    docker run --rm -it -p 22:22 rem-test ssh
+    docker run --rm -it -p 22:22 tap-test ssh
 
 vnc: image
-    docker run --rm -it -p 5900:5900 rem-test vnc
+    docker run --rm -it -p 5900:5900 tap-test vnc
 
 build:
     go build ./cmd/good-winrm

@@ -80,7 +80,7 @@ func runViewer(conn *good_vnc.VncConnection) error {
 	if title == "" {
 		title = "VNC"
 	}
-	ebiten.SetWindowTitle(fmt.Sprintf("%s - rem", title))
+	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", title))
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	return ebiten.RunGame(&viewer{conn: conn})
 }

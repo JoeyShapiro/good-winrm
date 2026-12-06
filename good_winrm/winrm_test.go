@@ -10,7 +10,7 @@ import (
 )
 
 // Runs against the test VM (just vm), and is skipped when it isn't up.
-// REM_TEST_WINRM_HOST and REM_TEST_WINRM_PASSWORD point it somewhere else.
+// TAP_TEST_WINRM_HOST and TAP_TEST_WINRM_PASSWORD point it somewhere else.
 // testConn is a connection with one goroutine receiving from it for its
 // whole life. A reader per waitFor would leave each one blocked in Receive
 // after it returns, to take and drop the next chunk.
@@ -26,8 +26,8 @@ type chunk struct {
 
 func testConnection(t *testing.T) *testConn {
 	t.Helper()
-	host := envOr("REM_TEST_WINRM_HOST", "localhost")
-	password := envOr("REM_TEST_WINRM_PASSWORD", "")
+	host := envOr("TAP_TEST_WINRM_HOST", "localhost")
+	password := envOr("TAP_TEST_WINRM_PASSWORD", "")
 
 	c, err := NewWinrm(host, 5985, "Administrator", password, "powershell.exe")
 	var opErr *net.OpError

@@ -15,7 +15,7 @@ func openTest(t *testing.T) (*Store, string) {
 	defaultParams = kdfParams{time: 1, memory: 64, threads: 1}
 	t.Cleanup(func() { defaultParams = old })
 
-	path := filepath.Join(t.TempDir(), "rem.db")
+	path := filepath.Join(t.TempDir(), "tap.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestCredRoundTrip(t *testing.T) {
 	}
 	addCred(t, s, key, "admin", "s3cret")
 
-	// A fresh unlock, as a later run of rem would do
+	// A fresh unlock, as a later run of tap would do
 	key, err = s.Unlock("hunter2")
 	if err != nil {
 		t.Fatal(err)

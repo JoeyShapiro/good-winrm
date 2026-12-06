@@ -42,7 +42,7 @@ func (s *screen) log(format string, args ...any) {
 		s.write([]byte("\r\n"))
 	}
 	msg := fmt.Sprintf(format, args...)
-	s.write([]byte(fmt.Sprintf("\033[33m[rem %s] %s\033[0m\r\n", time.Now().Format("15:04:05"), msg)))
+	s.write([]byte(fmt.Sprintf("\033[33m[tap %s] %s\033[0m\r\n", time.Now().Format("15:04:05"), msg)))
 }
 
 func (s *screen) write(p []byte) {

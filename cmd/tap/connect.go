@@ -46,7 +46,7 @@ func defaultPort(kind string) int {
 }
 
 func runConnect(args []string) error {
-	fs := newFlagSet("rem")
+	fs := newFlagSet("tap")
 	port := fs.Int("port", 0, "Port (default 5985 for winrm, 22 for ssh)")
 	command := fs.String("command", "", "Command to execute (default powershell.exe for winrm, a login shell for ssh)")
 	baud := fs.Int("baud", 0, "Baud rate for serial (default 115200)")
@@ -66,9 +66,9 @@ func runConnect(args []string) error {
 			if username == "" || name == "" {
 				return fmt.Errorf("invalid destination: %q", positional[0])
 			}
-			// Leaves room for rem user@host to mean a host that isn't saved
+			// Leaves room for tap user@host to mean a host that isn't saved
 			if looksLikeHost(name) {
-				return fmt.Errorf("%q is ambiguous: it's a host as well as a target name; use rem %s --user %s, or rem <winrm|ssh> %s", positional[0], name, username, positional[0])
+				return fmt.Errorf("%q is ambiguous: it's a host as well as a target name; use tap %s --user %s, or tap <winrm|ssh> %s", positional[0], name, username, positional[0])
 			}
 			explicitUser = true
 		}
@@ -171,7 +171,7 @@ func savedTarget(name string) (store.Target, error) {
 
 	t, err := s.Target(name)
 	if errors.Is(err, store.ErrNotFound) {
-		return t, fmt.Errorf("no saved target named %q (see rem list)", name)
+		return t, fmt.Errorf("no saved target named %q (see tap list)", name)
 	}
 	return t, err
 }
@@ -183,10 +183,10 @@ func savedCred(name string) (store.Cred, error) {
 	}
 	defer s.Close()
 
-	// Looked up before asking for the rem password, so a typo fails fast
+	// Looked up before asking for the tap password, so a typo fails fast
 	c, err := s.Cred(name)
 	if errors.Is(err, store.ErrNotFound) {
-		return c, fmt.Errorf("no saved cred named %q (see rem list)", name)
+		return c, fmt.Errorf("no saved cred named %q (see tap list)", name)
 	} else if err != nil {
 		return c, err
 	}

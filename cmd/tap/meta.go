@@ -11,7 +11,7 @@ import (
 // errQuit ends the session from the meta terminal.
 var errQuit = errors.New("quit")
 
-const metaPrompt = "\033[32m(rem)\033[0m "
+const metaPrompt = "\033[32m(tap)\033[0m "
 
 func (t *terminal) evalMetaCommand(input string) error {
 	args, err := shlex.Split(input)

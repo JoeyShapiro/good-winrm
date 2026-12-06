@@ -11,11 +11,11 @@ import (
 	"good-winrm/good_vnc"
 )
 
-// rem vnc host [--cred NAME] [--port N]
+// tap vnc host [--cred NAME] [--port N]
 //
 // Once logged in, the desktop opens in a window.
 func runVnc(args []string) error {
-	fs := newFlagSet("rem vnc")
+	fs := newFlagSet("tap vnc")
 	port := fs.Int("port", defaultPort("vnc"), "Port")
 	credName := fs.String("cred", "", "Saved cred to log in with (only its password is used)")
 	positional := parseArgs(fs, args)

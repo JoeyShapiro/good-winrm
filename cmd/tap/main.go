@@ -6,16 +6,16 @@ import (
 	"os"
 )
 
-const usage = `usage: rem [user@]<target> [--cred NAME | --user USER] [--port N] [--command CMD]
-       rem winrm [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
-       rem ssh [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
-       rem serial device [--baud RATE]
-       rem vnc host [--cred NAME] [--port N]
-       rem add target <name> <winrm|ssh|vnc> <address> [--port N]
-       rem add cred <name> <username>
-       rem remove <target|cred> <name>
-       rem passwd
-       rem list
+const usage = `usage: tap [user@]<target> [--cred NAME | --user USER] [--port N] [--command CMD]
+       tap winrm [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
+       tap ssh [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
+       tap serial device [--baud RATE]
+       tap vnc host [--cred NAME] [--port N]
+       tap add target <name> <winrm|ssh|vnc> <address> [--port N]
+       tap add cred <name> <username>
+       tap remove <target|cred> <name>
+       tap passwd
+       tap list
 `
 
 // Words that can't be target or cred names, since they mean something else first.
