@@ -9,10 +9,11 @@ import (
 // pointer sends the local mouse to the remote desktop while it's grabbed.
 // Grabbed, ebiten's cursor position stops being a spot in the window and
 // just counts movement, so the remote position is kept here and the
-// movement added to it.
+// movement added to it, scaled from screen pixels to remote ones.
 type pointer struct {
-	x, y       int // on the remote screen
-	rawX, rawY int // ebiten's cursor position last frame
+	x, y       int     // on the remote screen, as last sent
+	fx, fy     float64 // the same, keeping movement smaller than a pixel
+	rawX, rawY int     // ebiten's cursor position last frame
 	buttons    uint8
 	// ignoreLeft is set while the click that grabbed the mouse is still
 	// held, so it isn't sent as a click
@@ -21,11 +22,12 @@ type pointer struct {
 	wheelX, wheelY float64
 }
 
-// start begins sending from where the mouse is in the window.
-func (p *pointer) start(conn *good_vnc.VncConnection) error {
+// start begins sending from x, y on the remote screen.
+func (p *pointer) start(conn *good_vnc.VncConnection, x, y float64) error {
 	p.rawX, p.rawY = ebiten.CursorPosition()
-	p.x = clamp(p.rawX, 0, conn.Width-1)
-	p.y = clamp(p.rawY, 0, conn.Height-1)
+	p.fx = clamp(x, 0, float64(conn.Width-1))
+	p.fy = clamp(y, 0, float64(conn.Height-1))
+	p.x, p.y = int(p.fx), int(p.fy)
 	p.buttons = 0
 	p.ignoreLeft = true
 	p.wheelX, p.wheelY = 0, 0
@@ -41,12 +43,14 @@ func (p *pointer) stop(conn *good_vnc.VncConnection) error {
 	return conn.SendPointer(p.x, p.y, p.buttons)
 }
 
-// update sends whatever the mouse did this frame.
-func (p *pointer) update(conn *good_vnc.VncConnection) error {
+// update sends whatever the mouse did this frame. scale is screen pixels
+// per remote pixel, so the remote mouse keeps up with the local one.
+func (p *pointer) update(conn *good_vnc.VncConnection, scale float64) error {
 	rawX, rawY := ebiten.CursorPosition()
-	x := clamp(p.x+rawX-p.rawX, 0, conn.Width-1)
-	y := clamp(p.y+rawY-p.rawY, 0, conn.Height-1)
+	p.fx = clamp(p.fx+float64(rawX-p.rawX)/scale, 0, float64(conn.Width-1))
+	p.fy = clamp(p.fy+float64(rawY-p.rawY)/scale, 0, float64(conn.Height-1))
 	p.rawX, p.rawY = rawX, rawY
+	x, y := int(p.fx), int(p.fy)
 
 	if p.ignoreLeft && !ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
 		p.ignoreLeft = false
@@ -104,6 +108,6 @@ func (p *pointer) scroll(conn *good_vnc.VncConnection, wheel uint8) error {
 	return conn.SendPointer(p.x, p.y, p.buttons)
 }
 
-func clamp(v, lo, hi int) int {
+func clamp(v, lo, hi float64) float64 {
 	return max(lo, min(v, hi))
 }

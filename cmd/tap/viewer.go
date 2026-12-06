@@ -17,7 +17,11 @@ type viewer struct {
 	conn     *good_vnc.VncConnection
 	title    string
 	pixels   []byte
+	desktop  *ebiten.Image // pixels, to be drawn scaled under the menu bar
 	lasttime int64
+	menu     *menuBar
+	// The screen's size in device pixels, from Layout
+	screenWidth, screenHeight int
 	// grabbed is whether the mouse is locked into the window, like qemu,
 	// and so sent to the remote desktop
 	grabbed  bool
@@ -41,6 +45,10 @@ func (v *viewer) Update() error {
 
 	switch {
 	case !v.grabbed && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+		x, y := ebiten.CursorPosition()
+		if v.menu.click(float64(x), float64(y)) {
+			return nil
+		}
 		return v.grab(true)
 	case v.grabbed && releasePressed():
 		return v.grab(false)
@@ -48,7 +56,8 @@ func (v *viewer) Update() error {
 		// Switching apps some other way shouldn't leave the mouse stuck
 		return v.grab(false)
 	case v.grabbed:
-		if err := v.pointer.update(v.conn); err != nil {
+		_, scale := v.desktopBox()
+		if err := v.pointer.update(v.conn, scale); err != nil {
 			return err
 		}
 		return v.keyboard.update(v.conn)
@@ -81,7 +90,10 @@ func (v *viewer) grab(grabbed bool) error {
 	if grabbed {
 		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
 		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, releaseKeys()))
-		return v.pointer.start(v.conn)
+		// Start the remote mouse where the click was on the desktop
+		b, scale := v.desktopBox()
+		x, y := ebiten.CursorPosition()
+		return v.pointer.start(v.conn, (float64(x)-b.x)/scale, (float64(y)-b.y)/scale)
 	}
 	ebiten.SetCursorMode(ebiten.CursorModeVisible)
 	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
@@ -92,7 +104,10 @@ func (v *viewer) grab(grabbed bool) error {
 }
 
 func (v *viewer) Draw(screen *ebiten.Image) {
-	screen.WritePixels(v.pixels)
+	// Around the desktop, when the window isn't its shape
+	screen.Fill(color.Gray{0x20})
+
+	v.desktop.WritePixels(v.pixels)
 	timesince := time.Now().UnixMilli() - v.lasttime
 	var clr color.Color
 	switch {
@@ -105,24 +120,60 @@ func (v *viewer) Draw(screen *ebiten.Image) {
 	}
 	for x := 0; x < 8; x++ {
 		for y := 0; y < 8; y++ {
-			screen.Set(x, y, clr)
+			v.desktop.Set(x, y, clr)
 		}
 	}
+
+	b, scale := v.desktopBox()
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(b.x, b.y)
+	screen.DrawImage(v.desktop, op)
+
+	// The grabbed mouse is hidden, so it shouldn't light up the menu
+	mouseX, mouseY := -1.0, -1.0
+	if !v.grabbed {
+		x, y := ebiten.CursorPosition()
+		mouseX, mouseY = float64(x), float64(y)
+	}
+	v.menu.draw(screen, mouseX, mouseY)
 
 	v.lasttime = time.Now().UnixMilli()
 }
 
-// Layout keeps the screen at the desktop's size, so ebiten scales it to
-// whatever size the window is, keeping its shape.
+// Layout makes the screen the window's size in device pixels, so the menu
+// bar stays the same size and sharp, and the desktop is scaled to fit under
+// it.
 func (v *viewer) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return v.conn.Width, v.conn.Height
+	scale := 1.0
+	if m := ebiten.Monitor(); m != nil {
+		scale = m.DeviceScaleFactor()
+	}
+	v.menu.setScale(scale)
+	v.screenWidth = int(float64(outsideWidth) * scale)
+	v.screenHeight = int(float64(outsideHeight) * scale)
+	return v.screenWidth, v.screenHeight
+}
+
+// desktopBox is where the desktop is drawn: as big as fits under the menu
+// bar keeping its shape, and centered. scale is screen pixels per remote
+// pixel.
+func (v *viewer) desktopBox() (b box, scale float64) {
+	top := v.menu.height()
+	areaW, areaH := float64(v.screenWidth), float64(v.screenHeight)-top
+	if areaW <= 0 || areaH <= 0 {
+		return box{}, 1
+	}
+	scale = min(areaW/float64(v.conn.Width), areaH/float64(v.conn.Height))
+	w, h := float64(v.conn.Width)*scale, float64(v.conn.Height)*scale
+	return box{(areaW - w) / 2, top + (areaH-h)/2, w, h}, scale
 }
 
 // runViewer shows conn in a window until it's closed. Like all ebiten
 // windows, it has to run on the main goroutine.
 func runViewer(conn *good_vnc.VncConnection) error {
 	width, height := fitWindow(conn.Width, conn.Height)
-	ebiten.SetWindowSize(width, height)
+	ebiten.SetWindowSize(width, height+menuBarHeight)
 	title := conn.Name
 	if title == "" {
 		title = "VNC"
@@ -133,7 +184,9 @@ func runViewer(conn *good_vnc.VncConnection) error {
 		conn:  conn,
 		title: title,
 		// A copy of the screen, taken whenever it changes
-		pixels: make([]byte, conn.Width*conn.Height*4),
+		pixels:  make([]byte, conn.Width*conn.Height*4),
+		desktop: ebiten.NewImage(conn.Width, conn.Height),
+		menu:    newMenuBar(),
 	})
 }
 
