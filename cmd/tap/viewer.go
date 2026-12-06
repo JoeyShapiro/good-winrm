@@ -17,8 +17,10 @@ type viewer struct {
 	title    string
 	pixels   []byte
 	lasttime int64
-	// grabbed is whether the mouse is locked into the window, like qemu
+	// grabbed is whether the mouse is locked into the window, like qemu,
+	// and so sent to the remote desktop
 	grabbed bool
+	pointer pointer
 }
 
 const (
@@ -37,12 +39,14 @@ func (v *viewer) Update() error {
 
 	switch {
 	case !v.grabbed && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
-		v.grab(true)
+		return v.grab(true)
 	case v.grabbed && releasePressed():
-		v.grab(false)
+		return v.grab(false)
 	case v.grabbed && !ebiten.IsFocused():
 		// Switching apps some other way shouldn't leave the mouse stuck
-		v.grab(false)
+		return v.grab(false)
+	case v.grabbed:
+		return v.pointer.update(v.conn)
 	}
 	return nil
 }
@@ -55,17 +59,18 @@ func releasePressed() bool {
 }
 
 // grab locks the mouse into the window and hides it, since the remote
-// desktop draws its own, or lets it go. The title says how to get out,
-// since the key is easy to forget.
-func (v *viewer) grab(grabbed bool) {
+// desktop draws its own, and starts sending it; or lets it go. The title
+// says how to get out, since the key is easy to forget.
+func (v *viewer) grab(grabbed bool) error {
 	v.grabbed = grabbed
 	if grabbed {
 		ebiten.SetCursorMode(ebiten.CursorModeCaptured)
 		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (Ctrl+Alt+G to release mouse)", v.title))
-	} else {
-		ebiten.SetCursorMode(ebiten.CursorModeVisible)
-		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
+		return v.pointer.start(v.conn)
 	}
+	ebiten.SetCursorMode(ebiten.CursorModeVisible)
+	ebiten.SetWindowTitle(fmt.Sprintf("%s - tap", v.title))
+	return v.pointer.stop(v.conn)
 }
 
 func (v *viewer) Draw(screen *ebiten.Image) {

@@ -52,6 +52,9 @@ type VncConnection struct {
 	Format        PixelFormat
 	Name          string // the desktop's name
 
+	// Held while sending a message once updateLoop is running
+	writeMu sync.Mutex
+
 	// Kept up to date by updateLoop
 	mu     sync.Mutex
 	pixels []byte

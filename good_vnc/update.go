@@ -95,8 +95,7 @@ func (c *VncConnection) requestUpdate(incremental bool) error {
 	msg = binary.BigEndian.AppendUint16(msg, 0) // y
 	msg = binary.BigEndian.AppendUint16(msg, uint16(c.Width))
 	msg = binary.BigEndian.AppendUint16(msg, uint16(c.Height))
-	_, err := c.conn.Write(msg)
-	return err
+	return c.write(msg)
 }
 
 // readUpdate waits for the server's answer to requestUpdate. Other messages
