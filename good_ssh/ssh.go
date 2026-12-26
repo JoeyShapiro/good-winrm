@@ -138,10 +138,23 @@ func dial(host string, port int, username string, prompt Prompt, attempts int, o
 	}
 
 	client, err := ssh.Dial("tcp", addr, config)
-	if err != nil && (errors.Is(err, errOutOfAttempts) || strings.Contains(err.Error(), "unable to authenticate")) {
+	if err != nil && isRejected(err) {
 		return nil, connection.ErrUnauthorized
 	}
 	return client, err
+}
+
+// isRejected is whether err from ssh.Dial means the login was refused. The
+// client only says so in its error text.
+func isRejected(err error) bool {
+	msg := err.Error()
+	return errors.Is(err, errOutOfAttempts) ||
+		strings.Contains(msg, "unable to authenticate") ||
+		// A server that offers keyboard-interactive but refuses it straight
+		// away, without asking anything, like sshd without PAM does once the
+		// password has failed. The client calls the refusal (51) unexpected,
+		// since it wanted a question (60)
+		strings.Contains(msg, "unexpected message type 51 (expected 60)")
 }
 
 func start(client *ssh.Client, command string) (*SshConnection, error) {

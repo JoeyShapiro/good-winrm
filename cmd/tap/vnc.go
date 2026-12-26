@@ -114,7 +114,7 @@ func sshDialer(host string, port int, username, password string) func(ask good_s
 			return answer, err
 		}, attempts, sshOptions)
 		if errors.Is(err, connection.ErrUnauthorized) {
-			return nil, fmt.Errorf("SSH as %s@%s: %w", username, host, err)
+			return nil, fmt.Errorf("SSH as %s@%s: %w; tap vnc user@host sets the SSH user", username, host, err)
 		} else if err != nil {
 			return nil, err
 		}
