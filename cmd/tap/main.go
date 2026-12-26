@@ -14,6 +14,7 @@ const usage = `usage: tap [user@]<target> [--cred NAME | --user USER] [--port N]
        tap add target <name> <winrm|ssh|vnc> <address> [--port N]
        tap add cred <name> <username>
        tap remove <target|cred> <name>
+       tap remove host <host> [--port N]
        tap passwd
        tap list
 `

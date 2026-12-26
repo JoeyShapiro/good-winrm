@@ -92,34 +92,27 @@ func connectVnc(host string, port, sshPort int, username, credName string) error
 
 // sshDialer logs in over SSH to send files, with password if there is one
 // (VNC may not have wanted one). It's called from the viewer while the
-// window is open, so anything it asks is asked on the terminal.
-func sshDialer(host string, port int, username, password string) func() (*good_ssh.SshConnection, error) {
-	return func() (*good_ssh.SshConnection, error) {
-		ask := good_ssh.Prompt(prompt)
+// window is open, so it asks anything else with the window's ask.
+func sshDialer(host string, port int, username, password string) func(ask good_ssh.Prompt) (*good_ssh.SshConnection, error) {
+	return func(ask good_ssh.Prompt) (*good_ssh.SshConnection, error) {
 		attempts := passwordAttempts
 		if password != "" {
 			// It's the VNC password, so it may well be wrong for SSH, and
 			// retrying it only risks locking the account
 			attempts = 1
-			// Still ask about host keys
-			ask = func(question string, echo bool) (string, error) {
-				if !echo {
-					return password, nil
-				}
-				return prompt(question, echo)
-			}
 		}
 		var typed string
 		conn, err := good_ssh.DialSsh(host, port, username, func(question string, echo bool) (string, error) {
-			if echo || password == "" {
-				fmt.Fprintln(os.Stderr, "\nSending files needs an answer here:")
+			if !echo && password != "" {
+				return password, nil
 			}
+			// Still ask about host keys
 			answer, err := ask(question, echo)
-			if !echo && password == "" {
+			if !echo {
 				typed = answer
 			}
 			return answer, err
-		}, attempts)
+		}, attempts, sshOptions)
 		if errors.Is(err, connection.ErrUnauthorized) {
 			return nil, fmt.Errorf("SSH as %s@%s: %w", username, host, err)
 		} else if err != nil {
@@ -136,7 +129,7 @@ func sshDialer(host string, port int, username, password string) func() (*good_s
 // vncOptions asks for updates as often as the viewer draws.
 var vncOptions = &good_vnc.Options{UpdateInterval: time.Second / FPS}
 
-func showVnc(conn *good_vnc.VncConnection, dialSsh func() (*good_ssh.SshConnection, error)) error {
+func showVnc(conn *good_vnc.VncConnection, dialSsh func(ask good_ssh.Prompt) (*good_ssh.SshConnection, error)) error {
 	defer conn.Close()
 	f := conn.Format
 	fmt.Printf("Connected to %q: %dx%d, %d bits per pixel (depth %d)\n",

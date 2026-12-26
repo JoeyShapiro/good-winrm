@@ -37,8 +37,8 @@ type viewer struct {
 	keyboard   keyboard
 	clip       *sharedClipboard
 	files      *transfers
-	// prompt asks for a remote path, for a file transfer, when not nil
-	prompt *pathPrompt
+	// prompt asks something, like where to put a file, when not nil
+	prompt *dialog
 	// uploadDir is where the last upload went, to suggest for the next
 	uploadDir string
 }
@@ -60,6 +60,14 @@ func (v *viewer) Update() error {
 	// Works even without focus, since dropping doesn't always give it
 	if err := v.dropped(); err != nil {
 		return err
+	}
+	// Questions from logging in over SSH wait for the dialog before them
+	if v.prompt == nil {
+		if q := v.files.question(); q != nil {
+			if err := v.openPrompt(newQuestionDialog(q)); err != nil {
+				return err
+			}
+		}
 	}
 
 	if focused := ebiten.IsFocused(); focused != v.focused {
@@ -104,7 +112,9 @@ func (v *viewer) Update() error {
 		return nil
 	}
 	if hotkey(ebiten.KeyD) {
-		return v.openPrompt(newPathPrompt("Download from the remote", "Enter to save in Downloads", "", v.files.download))
+		return v.openPrompt(newInputDialog("Download from the remote", "Enter to save in Downloads", "", func(remote string) {
+			v.files.download(cleanPath(remote))
+		}))
 	}
 
 	desktop, scale := v.desktopBox()
@@ -147,7 +157,7 @@ func hotkey(key ebiten.Key) bool {
 
 // openPrompt shows p, letting go of everything held on the remote, since
 // input goes to p until it's closed.
-func (v *viewer) openPrompt(p *pathPrompt) error {
+func (v *viewer) openPrompt(p *dialog) error {
 	v.lock(false)
 	v.prompt = p
 	if err := v.keyboard.stop(v.conn); err != nil {
@@ -185,7 +195,8 @@ func (v *viewer) dropped() error {
 	if len(paths) == 1 {
 		title = fmt.Sprintf("Upload %s to", filepath.Base(paths[0]))
 	}
-	return v.openPrompt(newPathPrompt(title, "Enter to upload, empty for the home folder", v.uploadDir, func(remote string) {
+	return v.openPrompt(newInputDialog(title, "Enter to upload, empty for the home folder", v.uploadDir, func(remote string) {
+		remote = cleanPath(remote)
 		v.uploadDir = remoteDir(remote)
 		v.files.upload(paths, remote)
 	}))

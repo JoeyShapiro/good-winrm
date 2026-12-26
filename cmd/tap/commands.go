@@ -85,11 +85,16 @@ func runAdd(args []string) error {
 }
 
 // tap remove <target|cred> <name>
+// tap remove host <host> [--port N]
 func runRemove(args []string) error {
 	fs := newFlagSet("tap remove")
+	port := fs.Int("port", defaultPort("ssh"), "SSH port, for hosts")
 	positional := parseArgs(fs, args)
 	if len(positional) != 2 {
 		exitUsage(fs)
+	}
+	if positional[0] == "host" || positional[0] == "hosts" {
+		return removeKnownHost(positional[1], *port)
 	}
 
 	s, err := openStore()
@@ -133,6 +138,10 @@ func runList(args []string) error {
 	if err != nil {
 		return err
 	}
+	hostRows, err := knownHostRows()
+	if err != nil {
+		return err
+	}
 
 	var targetRows [][]string
 	for _, t := range targets {
@@ -156,6 +165,8 @@ func runList(args []string) error {
 	printTable([]string{"CRED", "USERNAME"}, credRows, "(none, see tap add cred)")
 	fmt.Println()
 	printTable([]string{"SERIAL PORT"}, portRows, "(none found)")
+	fmt.Println()
+	printTable([]string{"KNOWN HOST", "KEY"}, hostRows, "(none, they're added on first connecting over ssh)")
 	return nil
 }
 

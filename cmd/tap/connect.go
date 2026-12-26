@@ -254,7 +254,7 @@ func (c connInfo) dialer() (func() (connection.Connection, error), error) {
 			}
 		}
 		return func() (connection.Connection, error) {
-			conn, err := good_ssh.NewSsh(c.address, c.port, c.username, c.command, ask, attempts)
+			conn, err := good_ssh.NewSsh(c.address, c.port, c.username, c.command, ask, attempts, sshOptions)
 			return conn, c.loginErr(err)
 		}, nil
 	case "serial":

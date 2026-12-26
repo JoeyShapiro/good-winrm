@@ -16,11 +16,14 @@ import (
 
 // transfers sends files to and from the remote desktop over SSH, one at a
 // time in the background so the window keeps drawing. SSH isn't logged into
-// until the first file.
+// until the first file, and anything it asks is asked in the window.
 type transfers struct {
-	dial func() (*good_ssh.SshConnection, error)
+	dial func(ask good_ssh.Prompt) (*good_ssh.SshConnection, error)
 	jobs chan transfer
-	done chan struct{}
+	// questions are from logging in, for the window to ask
+	questions chan *question
+	quit      chan struct{} // closed when the window is
+	done      chan struct{}
 
 	mu sync.Mutex
 	// status is shown in the window until statusUntil, or for as long as a
@@ -29,17 +32,27 @@ type transfers struct {
 	statusUntil time.Time
 }
 
+// question is something logging in over SSH asks. The answer is sent on
+// answer, or it's closed if the question was cancelled.
+type question struct {
+	text   string
+	echo   bool
+	answer chan string
+}
+
 type transfer struct {
 	upload bool
 	local  string // for downloads, the folder to put it in
 	remote string
 }
 
-func newTransfers(dial func() (*good_ssh.SshConnection, error)) *transfers {
+func newTransfers(dial func(ask good_ssh.Prompt) (*good_ssh.SshConnection, error)) *transfers {
 	t := &transfers{
-		dial: dial,
-		jobs: make(chan transfer, 100),
-		done: make(chan struct{}),
+		dial:      dial,
+		jobs:      make(chan transfer, 100),
+		questions: make(chan *question),
+		quit:      make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 	go t.run()
 	return t
@@ -78,9 +91,42 @@ func (t *transfers) add(job transfer) {
 	}
 }
 
+// close stops after the current file, giving up on anything still waiting.
 func (t *transfers) close() {
+	close(t.quit)
 	close(t.jobs)
 	<-t.done
+}
+
+var errWindowClosed = errors.New("the window was closed")
+
+// ask waits for the window to ask a question and get the answer.
+func (t *transfers) ask(text string, echo bool) (string, error) {
+	q := &question{text: text, echo: echo, answer: make(chan string, 1)}
+	select {
+	case t.questions <- q:
+	case <-t.quit:
+		return "", errWindowClosed
+	}
+	select {
+	case answer, ok := <-q.answer:
+		if !ok {
+			return "", errors.New("cancelled")
+		}
+		return answer, nil
+	case <-t.quit:
+		return "", errWindowClosed
+	}
+}
+
+// question is a question waiting to be asked, or nil.
+func (t *transfers) question() *question {
+	select {
+	case q := <-t.questions:
+		return q
+	default:
+		return nil
+	}
 }
 
 // statusText is what to show in the window, if anything.
@@ -120,10 +166,15 @@ func (t *transfers) run() {
 		}
 	}()
 	for job := range t.jobs {
+		select {
+		case <-t.quit:
+			return
+		default:
+		}
 		if conn == nil {
 			t.setStatus("Logging in over SSH…", false)
 			var err error
-			if conn, err = t.dial(); err != nil {
+			if conn, err = t.dial(t.ask); err != nil {
 				t.report(err)
 				continue
 			}

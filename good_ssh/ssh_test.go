@@ -119,12 +119,10 @@ func TestPasswordAttempts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Keep the test's host key out of the real known_hosts
-			t.Setenv("HOME", t.TempDir())
 			host, port := testServer(t)
 			prompt, asked := answering(tc.passwords...)
 
-			c, err := NewSsh(host, port, "user", "", prompt, tc.attempts)
+			c, err := NewSsh(host, port, "user", "", prompt, tc.attempts, nil)
 			if tc.ok && err != nil {
 				t.Fatal(err)
 			}

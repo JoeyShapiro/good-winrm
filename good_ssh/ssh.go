@@ -39,12 +39,20 @@ type SshConnection struct {
 	output  *connection.Output
 }
 
+// Options are optional settings for NewSsh and DialSsh. nil means the
+// defaults.
+type Options struct {
+	// HostKeys are the host keys trusted, and where new ones are kept. nil
+	// means they're only kept until the program exits
+	HostKeys HostKeys
+}
+
 // NewSsh connects with password or keyboard-interactive auth, checking the
-// host key against ~/.ssh/known_hosts. An empty command starts a login shell.
+// host key against Options.HostKeys. An empty command starts a login shell.
 // The password is asked for up to attempts times, across both ways of
 // asking.
-func NewSsh(host string, port int, username, command string, prompt Prompt, attempts int) (*SshConnection, error) {
-	client, err := dial(host, port, username, prompt, attempts)
+func NewSsh(host string, port int, username, command string, prompt Prompt, attempts int, opts *Options) (*SshConnection, error) {
+	client, err := dial(host, port, username, prompt, attempts, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -58,20 +66,19 @@ func NewSsh(host string, port int, username, command string, prompt Prompt, atte
 
 // DialSsh logs in like NewSsh but starts no shell, for a connection only
 // used for Upload and Download.
-func DialSsh(host string, port int, username string, prompt Prompt, attempts int) (*SshConnection, error) {
-	client, err := dial(host, port, username, prompt, attempts)
+func DialSsh(host string, port int, username string, prompt Prompt, attempts int, opts *Options) (*SshConnection, error) {
+	client, err := dial(host, port, username, prompt, attempts, opts)
 	if err != nil {
 		return nil, err
 	}
 	return &SshConnection{client: client}, nil
 }
 
-func dial(host string, port int, username string, prompt Prompt, attempts int) (*ssh.Client, error) {
+func dial(host string, port int, username string, prompt Prompt, attempts int, opts *Options) (*ssh.Client, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-
-	hostKeys, err := newHostKeyChecker(prompt)
-	if err != nil {
-		return nil, err
+	hostKeys := &hostKeyChecker{keys: defaultHostKeys, prompt: prompt}
+	if opts != nil && opts.HostKeys != nil {
+		hostKeys.keys = opts.HostKeys
 	}
 
 	// Counts each time hidden answers are asked for, by either method

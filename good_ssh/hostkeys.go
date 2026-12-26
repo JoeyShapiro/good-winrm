@@ -1,68 +1,94 @@
 package good_ssh
 
 import (
-	"crypto/ed25519"
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// hostKeyChecker verifies host keys against ~/.ssh/known_hosts, asking
-// before trusting a new host like ssh does.
+// HostKeys keeps the host keys a client trusts. Hosts are named like in
+// known_hosts: the host, or [host]:port when the port isn't 22.
+type HostKeys interface {
+	HostKeys(host string) ([]ssh.PublicKey, error)
+	// SetHostKey makes key the only one trusted for host
+	SetHostKey(host string, key ssh.PublicKey) error
+}
+
+// HostName is how host and port are named for HostKeys.
+func HostName(host string, port int) string {
+	return knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(port)))
+}
+
+// memoryHostKeys trusts hosts only until the program exits, for when
+// Options has no HostKeys.
+type memoryHostKeys struct {
+	mu   sync.Mutex
+	keys map[string]ssh.PublicKey
+}
+
+func (m *memoryHostKeys) HostKeys(host string) ([]ssh.PublicKey, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if key, ok := m.keys[host]; ok {
+		return []ssh.PublicKey{key}, nil
+	}
+	return nil, nil
+}
+
+func (m *memoryHostKeys) SetHostKey(host string, key ssh.PublicKey) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keys == nil {
+		m.keys = make(map[string]ssh.PublicKey)
+	}
+	m.keys[host] = key
+	return nil
+}
+
+var defaultHostKeys = &memoryHostKeys{}
+
+// hostKeyChecker checks host keys against keys, asking before trusting a
+// new host, or one whose key changed, like ssh does.
 type hostKeyChecker struct {
-	path   string
-	known  ssh.HostKeyCallback
+	keys   HostKeys
 	prompt Prompt
 }
 
-func newHostKeyChecker(prompt Prompt) (*hostKeyChecker, error) {
-	home, err := os.UserHomeDir()
+func (h *hostKeyChecker) check(hostname string, _ net.Addr, key ssh.PublicKey) error {
+	name := knownhosts.Normalize(hostname)
+	known, err := h.keys.HostKeys(name)
 	if err != nil {
-		return nil, err
-	}
-	path := filepath.Join(home, ".ssh", "known_hosts")
-
-	// knownhosts.New fails on a missing file
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return nil, err
-	}
-	f.Close()
-
-	known, err := knownhosts.New(path)
-	if err != nil {
-		return nil, err
-	}
-	return &hostKeyChecker{path: path, known: known, prompt: prompt}, nil
-}
-
-func (h *hostKeyChecker) check(hostname string, remote net.Addr, key ssh.PublicKey) error {
-	err := h.known(hostname, remote, key)
-
-	var keyErr *knownhosts.KeyError
-	if !errors.As(err, &keyErr) {
 		return err
 	}
-	if len(keyErr.Want) > 0 {
-		want := keyErr.Want[0]
-		return fmt.Errorf("host key for %s has changed (%s key fingerprint is %s), known key is at %s:%d",
-			hostname, key.Type(), ssh.FingerprintSHA256(key), want.Filename, want.Line)
+	for _, k := range known {
+		if bytes.Equal(k.Marshal(), key.Marshal()) {
+			return nil
+		}
 	}
 
-	question := fmt.Sprintf("The authenticity of host '%s' can't be established.\n"+
-		"%s key fingerprint is %s.\n"+
-		"Are you sure you want to continue connecting (yes/no)? ",
-		hostname, key.Type(), ssh.FingerprintSHA256(key))
+	var question string
+	if len(known) > 0 {
+		question = fmt.Sprintf("WARNING: the host key for %s has changed.\n"+
+			"That's expected if the server was reinstalled or rebuilt, but it could also be\n"+
+			"someone else pretending to be it.\n"+
+			"Known key: %s\n"+
+			"New key:   %s\n"+
+			"Replace the known key (yes/no)? ",
+			name, fingerprint(known[0]), fingerprint(key))
+	} else {
+		question = fmt.Sprintf("The authenticity of host '%s' can't be established.\n"+
+			"%s key fingerprint is %s.\n"+
+			"Are you sure you want to continue connecting (yes/no)? ",
+			name, key.Type(), ssh.FingerprintSHA256(key))
+	}
 	answer, err := h.prompt(question, true)
 	if err != nil {
 		return err
@@ -70,35 +96,24 @@ func (h *hostKeyChecker) check(hostname string, remote net.Addr, key ssh.PublicK
 	if strings.TrimSpace(answer) != "yes" {
 		return errors.New("host key verification failed")
 	}
+	return h.keys.SetHostKey(name, key)
+}
 
-	f, err := os.OpenFile(h.path, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = fmt.Fprintln(f, knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key))
-	return err
+func fingerprint(key ssh.PublicKey) string {
+	return key.Type() + " " + ssh.FingerprintSHA256(key)
 }
 
 // algorithms returns the host key algorithms for the key types already known
 // for addr. Without this the server may present a different key type than
 // the one on file, which looks like a changed key.
 func (h *hostKeyChecker) algorithms(addr string) []string {
-	// Checking a key that can't match makes knownhosts list the known ones
-	placeholder, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	known, err := h.keys.HostKeys(knownhosts.Normalize(addr))
 	if err != nil {
 		return nil
 	}
-	err = h.known(addr, &net.TCPAddr{IP: net.IPv4zero}, placeholder)
-
-	var keyErr *knownhosts.KeyError
-	if !errors.As(err, &keyErr) {
-		return nil
-	}
-
 	var algos []string
-	for _, k := range keyErr.Want {
-		names := []string{k.Key.Type()}
+	for _, k := range known {
+		names := []string{k.Type()}
 		if names[0] == ssh.KeyAlgoRSA {
 			names = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
 		}

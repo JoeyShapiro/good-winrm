@@ -33,6 +33,12 @@ type Cred struct {
 	nonce, secret []byte
 }
 
+// HostKey is an SSH server's public key, trusted for Host.
+type HostKey struct {
+	Host string // the host, or [host]:port when the port isn't 22
+	Key  []byte // in SSH wire format
+}
+
 var ErrNotFound = errors.New("not found")
 
 // Types are the target types the store accepts. Serial devices aren't
@@ -61,6 +67,11 @@ var migrations = []string{
 		username TEXT NOT NULL,
 		nonce    BLOB NOT NULL,
 		password BLOB NOT NULL -- encrypted with the data key
+	);`,
+	`CREATE TABLE host_keys (
+		host TEXT NOT NULL,
+		key  BLOB NOT NULL, -- SSH wire format
+		PRIMARY KEY (host, key)
 	);`,
 }
 
@@ -228,6 +239,69 @@ func (s *Store) RemoveCred(name string) error {
 		return err
 	}
 	return requireRow(res, "cred", name)
+}
+
+// HostKeys returns the keys trusted for host.
+func (s *Store) HostKeys(host string) ([][]byte, error) {
+	rows, err := s.db.Query("SELECT key FROM host_keys WHERE host = ?", host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var keys [][]byte
+	for rows.Next() {
+		var key []byte
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
+}
+
+// AllHostKeys returns every trusted key, by host.
+func (s *Store) AllHostKeys() ([]HostKey, error) {
+	rows, err := s.db.Query("SELECT host, key FROM host_keys ORDER BY host")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var keys []HostKey
+	for rows.Next() {
+		var k HostKey
+		if err := rows.Scan(&k.Host, &k.Key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
+// SetHostKey makes key the only one trusted for host.
+func (s *Store) SetHostKey(host string, key []byte) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // does nothing once committed
+	if _, err := tx.Exec("DELETE FROM host_keys WHERE host = ?", host); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO host_keys (host, key) VALUES (?, ?)", host, key); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RemoveHost forgets every key for host.
+func (s *Store) RemoveHost(host string) error {
+	res, err := s.db.Exec("DELETE FROM host_keys WHERE host = ?", host)
+	if err != nil {
+		return err
+	}
+	return requireRow(res, "host", host)
 }
 
 func requireRow(res sql.Result, kind, name string) error {
