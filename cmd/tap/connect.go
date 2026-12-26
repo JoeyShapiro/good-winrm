@@ -77,8 +77,12 @@ func runConnect(args []string) error {
 			return err
 		}
 		if t.Type == "vnc" {
-			if username != "" || *userFlag != "" {
-				return errors.New("VNC has no usernames, so user@ and --user don't apply")
+			// VNC has no usernames, so these are for SSH, which sends files
+			if username != "" && *userFlag != "" {
+				return errors.New("give either user@host or --user, not both")
+			}
+			if username == "" {
+				username = *userFlag
 			}
 			if *port != 0 {
 				t.Port = *port
@@ -86,7 +90,7 @@ func runConnect(args []string) error {
 			if t.Port == 0 {
 				t.Port = defaultPort("vnc")
 			}
-			return connectVnc(t.Address, t.Port, *credName)
+			return connectVnc(t.Address, t.Port, defaultPort("ssh"), username, *credName)
 		}
 		c = connInfo{kind: t.Type, address: t.Address, port: t.Port, username: username}
 	case 2:

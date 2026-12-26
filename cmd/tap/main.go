@@ -10,7 +10,7 @@ const usage = `usage: tap [user@]<target> [--cred NAME | --user USER] [--port N]
        tap winrm [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
        tap ssh [user@]host [--cred NAME | --user USER] [--port N] [--command CMD]
        tap serial device [--baud RATE]
-       tap vnc host [--cred NAME] [--port N]
+       tap vnc [user@]host [--cred NAME] [--port N] [--ssh-port N]
        tap add target <name> <winrm|ssh|vnc> <address> [--port N]
        tap add cred <name> <username>
        tap remove <target|cred> <name>

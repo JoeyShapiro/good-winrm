@@ -3,7 +3,11 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -32,6 +36,11 @@ type viewer struct {
 	pointer    pointer
 	keyboard   keyboard
 	clip       *sharedClipboard
+	files      *transfers
+	// prompt asks for a remote path, for a file transfer, when not nil
+	prompt *pathPrompt
+	// uploadDir is where the last upload went, to suggest for the next
+	uploadDir string
 }
 
 const (
@@ -48,6 +57,10 @@ func (v *viewer) Update() error {
 		v.conn.Pixels(v.pixels)
 	}
 	v.clip.fromRemote(v.conn)
+	// Works even without focus, since dropping doesn't always give it
+	if err := v.dropped(); err != nil {
+		return err
+	}
 
 	if focused := ebiten.IsFocused(); focused != v.focused {
 		v.focused = focused
@@ -75,10 +88,23 @@ func (v *viewer) Update() error {
 		return nil
 	}
 
-	// Checked before the keyboard, so the G isn't sent
-	if lockPressed() {
+	if v.prompt != nil {
+		v.setCursorMode(ebiten.CursorModeVisible)
+		if v.prompt.update(v.clip.ok) {
+			v.prompt = nil
+			// Keys still held are never sent pressed, so their releases
+			// aren't sent either
+		}
+		return nil
+	}
+
+	// Checked before the keyboard, so the letters aren't sent
+	if hotkey(ebiten.KeyG) {
 		v.lock(!v.locked)
 		return nil
+	}
+	if hotkey(ebiten.KeyD) {
+		return v.openPrompt(newPathPrompt("Download from the remote", "Enter to save in Downloads", "", v.files.download))
 	}
 
 	desktop, scale := v.desktopBox()
@@ -103,20 +129,72 @@ func (v *viewer) Update() error {
 	return v.keyboard.update(v.conn)
 }
 
-// lockKeys names the keys lockPressed checks for, the way the keyboard
+// hotkeyName names Ctrl+Alt+letter, tap's own keys, the way the keyboard
 // labels them. runtime.GOOS is a constant, so the other name is compiled out.
-func lockKeys() string {
+func hotkeyName(letter string) string {
 	if runtime.GOOS == "darwin" {
-		return "Ctrl+Option+G"
+		return "Ctrl+Option+" + letter
 	}
-	return "Ctrl+Alt+G"
+	return "Ctrl+Alt+" + letter
 }
 
-// lockPressed is whether Ctrl+Alt+G was just pressed, qemu's key for
-// locking the mouse in and letting go of it. Alt is Option on a Mac.
-func lockPressed() bool {
+// hotkey is whether Ctrl+Alt+key was just pressed. G locks the mouse in
+// and lets it go, like qemu, and D downloads. Alt is Option on a Mac.
+func hotkey(key ebiten.Key) bool {
 	return ebiten.IsKeyPressed(ebiten.KeyControl) && ebiten.IsKeyPressed(ebiten.KeyAlt) &&
-		inpututil.IsKeyJustPressed(ebiten.KeyG)
+		inpututil.IsKeyJustPressed(key)
+}
+
+// openPrompt shows p, letting go of everything held on the remote, since
+// input goes to p until it's closed.
+func (v *viewer) openPrompt(p *pathPrompt) error {
+	v.lock(false)
+	v.prompt = p
+	if err := v.keyboard.stop(v.conn); err != nil {
+		return err
+	}
+	return v.pointer.stop(v.conn)
+}
+
+// dropped asks where to upload files dropped on the window this frame.
+func (v *viewer) dropped() error {
+	files := ebiten.DroppedFiles()
+	if files == nil || v.prompt != nil {
+		return nil
+	}
+	entries, err := fs.ReadDir(files, ".")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Couldn't read the dropped files: %v\n", err)
+		return nil
+	}
+	var paths []string
+	for _, e := range entries {
+		if e.IsDir() {
+			fmt.Fprintf(os.Stderr, "Not uploading %s: folders can't be sent yet\n", e.Name())
+			continue
+		}
+		if p, ok := e.(ebiten.AbsPather); ok {
+			paths = append(paths, p.AbsPath())
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+
+	title := fmt.Sprintf("Upload %d files to the remote folder", len(paths))
+	if len(paths) == 1 {
+		title = fmt.Sprintf("Upload %s to", filepath.Base(paths[0]))
+	}
+	return v.openPrompt(newPathPrompt(title, "Enter to upload, empty for the home folder", v.uploadDir, func(remote string) {
+		v.uploadDir = remoteDir(remote)
+		v.files.upload(paths, remote)
+	}))
+}
+
+// remoteDir is the folder part of a remote path, which may be a Windows
+// one: up to the last slash, so a file name isn't suggested again.
+func remoteDir(path string) string {
+	return path[:strings.LastIndexAny(path, `/\`)+1]
 }
 
 // lock locks the mouse into the window and hides it, or lets it go. The
@@ -129,7 +207,7 @@ func (v *viewer) lock(locked bool) {
 	if locked {
 		v.setCursorMode(ebiten.CursorModeCaptured)
 		v.pointer.lock()
-		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, lockKeys()))
+		ebiten.SetWindowTitle(fmt.Sprintf("%s - tap (%s to release mouse)", v.title, hotkeyName("G")))
 		return
 	}
 	v.setCursorMode(ebiten.CursorModeVisible)
@@ -178,6 +256,13 @@ func (v *viewer) Draw(screen *ebiten.Image) {
 	}
 	v.menu.draw(screen, mouseX, mouseY)
 
+	if status := v.files.statusText(); status != "" {
+		drawStatus(screen, status, v.menu.scale)
+	}
+	if v.prompt != nil {
+		v.prompt.draw(screen, v.menu.scale)
+	}
+
 	v.lasttime = time.Now().UnixMilli()
 }
 
@@ -211,7 +296,7 @@ func (v *viewer) desktopBox() (b box, scale float64) {
 
 // runViewer shows conn in a window until it's closed. Like all ebiten
 // windows, it has to run on the main goroutine.
-func runViewer(conn *good_vnc.VncConnection) error {
+func runViewer(conn *good_vnc.VncConnection, files *transfers) error {
 	width, height := fitWindow(conn.Width, conn.Height)
 	ebiten.SetWindowSize(width, height+menuBarHeight)
 	title := conn.Name
@@ -228,6 +313,7 @@ func runViewer(conn *good_vnc.VncConnection) error {
 		desktop: ebiten.NewImage(conn.Width, conn.Height),
 		menu:    newMenuBar(),
 		clip:    newSharedClipboard(),
+		files:   files,
 	})
 }
 

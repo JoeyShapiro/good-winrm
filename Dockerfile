@@ -18,6 +18,8 @@ case "$1" in
         exec /usr/sbin/sshd -D -e -o PermitRootLogin=yes
         ;;
     vnc)
+        # For sending files, as root with the same password as VNC
+        /usr/sbin/sshd -o PermitRootLogin=yes
         Xvfb :0 -screen 0 1280x800x24 &
         export DISPLAY=:0
         while [ ! -e /tmp/.X11-unix/X0 ]; do sleep 0.1; done

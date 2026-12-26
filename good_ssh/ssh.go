@@ -32,7 +32,8 @@ type Prompt func(question string, echo bool) (string, error)
 // remote terminal does all line editing and echoing, so input is passed
 // straight through, including Ctrl+C.
 type SshConnection struct {
-	client  *ssh.Client
+	client *ssh.Client
+	// session is the shell, or nil from DialSsh
 	session *ssh.Session
 	stdin   io.WriteCloser
 	output  *connection.Output
@@ -43,6 +44,29 @@ type SshConnection struct {
 // The password is asked for up to attempts times, across both ways of
 // asking.
 func NewSsh(host string, port int, username, command string, prompt Prompt, attempts int) (*SshConnection, error) {
+	client, err := dial(host, port, username, prompt, attempts)
+	if err != nil {
+		return nil, err
+	}
+	c, err := start(client, command)
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// DialSsh logs in like NewSsh but starts no shell, for a connection only
+// used for Upload and Download.
+func DialSsh(host string, port int, username string, prompt Prompt, attempts int) (*SshConnection, error) {
+	client, err := dial(host, port, username, prompt, attempts)
+	if err != nil {
+		return nil, err
+	}
+	return &SshConnection{client: client}, nil
+}
+
+func dial(host string, port int, username string, prompt Prompt, attempts int) (*ssh.Client, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 
 	hostKeys, err := newHostKeyChecker(prompt)
@@ -109,16 +133,8 @@ func NewSsh(host string, port int, username, command string, prompt Prompt, atte
 	client, err := ssh.Dial("tcp", addr, config)
 	if err != nil && (errors.Is(err, errOutOfAttempts) || strings.Contains(err.Error(), "unable to authenticate")) {
 		return nil, connection.ErrUnauthorized
-	} else if err != nil {
-		return nil, err
 	}
-
-	c, err := start(client, command)
-	if err != nil {
-		client.Close()
-		return nil, err
-	}
-	return c, nil
+	return client, err
 }
 
 func start(client *ssh.Client, command string) (*SshConnection, error) {
@@ -193,6 +209,9 @@ func (c *SshConnection) Resize(width, height int) error {
 }
 
 func (c *SshConnection) Close() error {
+	if c.session == nil {
+		return c.client.Close()
+	}
 	err := c.session.Close()
 	if errors.Is(err, io.EOF) {
 		// Already closed by the remote exiting

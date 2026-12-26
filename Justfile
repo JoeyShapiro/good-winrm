@@ -22,7 +22,7 @@ ssh: image
     docker run --rm -it -p 22:22 tap-test ssh
 
 vnc: image
-    docker run --rm -it -p 5900:5900 tap-test vnc
+    docker run --rm -it -p 5900:5900 -p 22:22 tap-test vnc
 
 build:
     go build ./cmd/good-winrm
